@@ -1,0 +1,383 @@
+// The trie view: a focused subtree drawn with d3-hierarchy, in a horizontal
+// (tidy tree) or radial layout, with zoom and keyed transitions.
+
+import * as d3 from "d3";
+import { fmt, plural } from "./format";
+import type { Layout } from "./state";
+import type { More, Role, TrieNode, TrieView } from "./types";
+
+/** A "+N more" stub standing for a node's hidden child branches. */
+interface Stub {
+  stub: true;
+  key: string;
+  parent: TrieNode;
+  more: More;
+  focus: number;
+}
+
+type Datum = TrieNode | Stub;
+type Node = d3.HierarchyPointNode<Datum>;
+type Link = d3.HierarchyPointLink<Datum>;
+type XY = [number, number];
+
+export interface TrieChartEvents {
+  /** A node was activated: search for its prefix. */
+  search(prefix: string): void;
+  /** A "+N more" stub was activated under `node`. */
+  expand(node: TrieNode): void;
+}
+
+const ROW = 18; // px between neighboring rows (horizontal layout)
+const COL = 64; // px between trie levels (horizontal layout)
+const DURATION = 450;
+const RADIAL_OFFSET = 60; // px added to every non-root ring in radial mode
+
+const isStub = (d: Datum): d is Stub => "stub" in d;
+const keyOf = (d: Datum): string => (isStub(d) ? d.key : String(d.id));
+const round = (v: number) => Math.round(v * 10) / 10;
+
+function radius(d: Datum): number {
+  return isStub(d) ? 3 : 2.5 + 1.9 * Math.log10(1 + d.subtree_count);
+}
+
+function role(d: Datum): Role | "stub" {
+  return isStub(d) ? "stub" : d.role;
+}
+
+/** Layout coordinates (x = breadth, y = depth) to screen coordinates. */
+function cart(x: number, y: number, layout: Layout): XY {
+  if (layout === "h") return [round(y), round(x)];
+  return [round(y * Math.sin(x)), round(-y * Math.cos(x))];
+}
+
+function linkPath(s: Node, t: Node, layout: Layout): string {
+  const a = cart(s.x, s.y, layout);
+  const e = cart(t.x, t.y, layout);
+  if (layout === "h") {
+    const mx = round((a[0] + e[0]) / 2);
+    return `M${a}C${mx},${a[1]} ${mx},${e[1]} ${e}`;
+  }
+  const mid = (s.y + t.y) / 2;
+  return `M${a}C${cart(s.x, mid, layout)} ${cart(t.x, mid, layout)} ${e}`;
+}
+
+/** A zero-length link at `p`, so links grow out of / shrink into a node. */
+function pointPath(p: XY): string {
+  return `M${p}C${p} ${p} ${p}`;
+}
+
+function describe(d: Datum): string {
+  if (isStub(d)) {
+    const m = d.more;
+    return `${fmt(m.nodes)} more branch${m.nodes === 1 ? "" : "es"} under “${d.parent.prefix}”: ${plural(m.words, "word")}, ${plural(m.count, "occurrence")}. Activate to show more.`;
+  }
+  const p = d.prefix || "(all words)";
+  const lines = [p];
+  if (d.word) lines.push(`“${d.prefix}”: ${plural(d.count, "occurrence")}`);
+  const under = `${plural(d.subtree_words, "word")}, ${plural(d.subtree_count, "occurrence")}`;
+  lines.push(d.prefix ? `Starting with “${d.prefix}”: ${under}` : under);
+  return lines.join("\n");
+}
+
+/** No real children drawn (at most a "+N more" stub). */
+function isCollapsed(n: Node): boolean {
+  return !n.children || n.children.every((c) => isStub(c.data));
+}
+
+function label(n: Node): string {
+  const d = n.data;
+  if (isStub(d)) return `+${fmt(d.more.nodes)}`;
+  if (d.id === 0) return "";
+  // Collapsed nodes and the target show their whole prefix; open nodes their letter.
+  return isCollapsed(n) || d.role === "target" ? d.prefix : d.ch;
+}
+
+export class TrieChart {
+  private svg: d3.Selection<SVGSVGElement, unknown, null, undefined>;
+  private zoomG: d3.Selection<SVGGElement, unknown, null, undefined>;
+  private linkG: d3.Selection<SVGGElement, unknown, null, undefined>;
+  private nodeG: d3.Selection<SVGGElement, unknown, null, undefined>;
+  private zoom: d3.ZoomBehavior<SVGSVGElement, unknown>;
+  /** Screen positions from the previous render, keyed like the data. */
+  private prev = new Map<string, XY>();
+  private nodes: Node[] = [];
+  private layout: Layout = "h";
+
+  constructor(
+    private el: HTMLElement,
+    private events: TrieChartEvents,
+  ) {
+    this.svg = d3
+      .select(el)
+      .append("svg")
+      .attr("class", "trie")
+      .attr("role", "group")
+      .attr("aria-describedby", "trie-text");
+    this.zoomG = this.svg.append("g");
+    this.linkG = this.zoomG.append("g").attr("class", "links");
+    this.nodeG = this.zoomG.append("g").attr("class", "nodes");
+    this.zoom = d3
+      .zoom<SVGSVGElement, unknown>()
+      .scaleExtent([0.08, 4])
+      .on("zoom", (ev) => this.zoomG.attr("transform", ev.transform));
+    this.svg.call(this.zoom).on("dblclick.zoom", null);
+  }
+
+  /** Draws `view`; `fit` zooms to the target's neighborhood afterwards. */
+  render(view: TrieView, layout: Layout, fit: boolean): void {
+    this.layout = layout;
+    const root = d3.hierarchy<Datum>(view.root, (d) => {
+      if (isStub(d)) return null;
+      const kids: Datum[] = [...d.children];
+      if (d.more) kids.push({ stub: true, key: `more-${d.id}`, parent: d, more: d.more, focus: d.focus * 0.85 });
+      return kids;
+    });
+
+    let tree: Node;
+    if (layout === "h") {
+      tree = d3
+        .tree<Datum>()
+        .nodeSize([ROW, COL])
+        .separation((a, b) => (a.parent === b.parent ? 1 : 1.3))(root);
+    } else {
+      const depth = Math.max(1, root.height);
+      const leaves = root.leaves().length;
+      const step = Math.max(72, (leaves * 15) / (2 * Math.PI * depth));
+      tree = d3
+        .tree<Datum>()
+        .size([2 * Math.PI, depth * step])
+        .separation((a, b) => (a.parent === b.parent ? 1 : 2) / Math.max(1, a.depth))(root);
+    }
+
+    if (layout === "r") {
+      // Push every level out by one ring so the crowded first levels get more arc.
+      tree.each((n) => {
+        if (n.depth) n.y += RADIAL_OFFSET;
+      });
+    }
+    const nodes: Node[] = [];
+    tree.eachBefore((n) => void nodes.push(n));
+    const links = tree.links();
+    const pos = new Map<string, XY>(nodes.map((n) => [keyOf(n.data), cart(n.x, n.y, layout)]));
+    const start = (n: Node): XY => {
+      const pk = n.parent ? keyOf(n.parent.data) : "";
+      return this.prev.get(pk) ?? pos.get(pk) ?? pos.get(keyOf(n.data))!;
+    };
+    const t = this.svg.transition().duration(DURATION) as unknown as d3.Transition<d3.BaseType, unknown, null, undefined>;
+
+    this.svg.attr("aria-label", `Trie of words around “${view.target_prefix}”: ${view.node_count} nodes`);
+
+    // Links
+    const linkSel = this.linkG
+      .selectAll<SVGPathElement, Link>("path")
+      .data(links, (l) => keyOf(l.target.data));
+    linkSel
+      .exit<Link>()
+      .transition(t)
+      .attr("d", (l) => pointPath(pos.get(keyOf(l.source.data)) ?? this.prev.get(keyOf(l.source.data)) ?? [0, 0]))
+      .attr("opacity", 0)
+      .remove();
+    linkSel
+      .enter()
+      .append("path")
+      .attr("d", (l) => pointPath(start(l.target)))
+      .attr("opacity", 0)
+      .merge(linkSel)
+      .attr("class", (l) => `link role-${role(l.target.data)}`)
+      .transition(t)
+      .attr("d", (l) => linkPath(l.source, l.target, layout))
+      .attr("opacity", (l) => 0.2 + 0.8 * l.target.data.focus)
+      .attr("stroke-width", (l) => (isStub(l.target.data) ? 1 : 0.75 + 2.25 * l.target.data.focus));
+
+    // Nodes
+    const nodeSel = this.nodeG
+      .selectAll<SVGGElement, Node>("g.node")
+      .data(nodes, (n) => keyOf(n.data));
+    nodeSel
+      .exit<Node>()
+      .transition(t)
+      .attr("opacity", 0)
+      .attr("transform", (n) => {
+        const pk = n.parent ? keyOf(n.parent.data) : "";
+        return `translate(${pos.get(pk) ?? this.prev.get(keyOf(n.data)) ?? [0, 0]})`;
+      })
+      .remove();
+
+    const enter = nodeSel
+      .enter()
+      .append("g")
+      .attr("transform", (n) => `translate(${start(n)})`)
+      .attr("opacity", 0);
+    enter.append("circle").attr("class", "ring");
+    enter.append("circle").attr("class", "dot");
+    enter.append("text");
+    enter.append("title");
+    enter
+      .on("click", (_ev, n) => this.activate(n))
+      .on("keydown", (ev: KeyboardEvent, n) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          this.activate(n);
+        }
+      });
+
+    const all = enter.merge(nodeSel);
+    all
+      .attr("class", (n) => {
+        const d = n.data;
+        return `node role-${role(d)}${!isStub(d) && d.word ? " word" : ""}`;
+      })
+      .attr("tabindex", (n) => (keyOf(n.data) === "0" ? null : 0))
+      .attr("role", (n) => (keyOf(n.data) === "0" ? null : "button"))
+      .attr("aria-label", (n) => describe(n.data).replace(/\n/g, "; "));
+    all.select("title").text((n) => describe(n.data));
+    all.select<SVGCircleElement>("circle.dot").attr("r", (n) => radius(n.data));
+    all
+      .select<SVGCircleElement>("circle.ring")
+      .attr("r", (n) => radius(n.data) + 2.5)
+      .attr("display", (n) => (!isStub(n.data) && n.data.word ? null : "none"));
+    all
+      .select<SVGTextElement>("text")
+      .text(label)
+      .attr("font-size", (n) => `${(9 + 4 * n.data.focus).toFixed(1)}px`)
+      .each(function (n) {
+        placeLabel(d3.select(this), n, layout);
+      });
+    all.order();
+    all
+      .transition(t)
+      .attr("transform", (n) => `translate(${pos.get(keyOf(n.data))})`)
+      .attr("opacity", (n) => 0.25 + 0.75 * n.data.focus);
+
+    this.prev = pos;
+    this.nodes = nodes;
+    if (fit) this.fit(0.3);
+  }
+
+  /** Zooms to the nodes with at least `minFocus` (0 = everything). */
+  fit(minFocus = 0): void {
+    const pts = this.nodes.filter((n) => !isStub(n.data) && n.data.focus >= minFocus);
+    if (!pts.length) return;
+    const xy = pts.map((n) => cart(n.x, n.y, this.layout));
+    const [x0, x1] = d3.extent(xy, (p) => p[0]) as [number, number];
+    const [y0, y1] = d3.extent(xy, (p) => p[1]) as [number, number];
+    const pad = 70; // room for labels
+    const w = this.el.clientWidth || 800;
+    const h = this.el.clientHeight || 600;
+    const s = Math.max(0.15, Math.min(1.6, w / (x1 - x0 + 2 * pad), h / (y1 - y0 + 2 * pad)));
+    const tr = d3.zoomIdentity
+      .translate(w / 2 - (s * (x0 + x1)) / 2, h / 2 - (s * (y0 + y1)) / 2)
+      .scale(s);
+    this.svg.transition().duration(DURATION).call(this.zoom.transform, tr);
+  }
+
+  private activate(n: Node): void {
+    const d = n.data;
+    if (isStub(d)) this.events.expand(d.parent);
+    else if (d.id !== 0) this.events.search(d.prefix);
+  }
+}
+
+/** Puts a node's label beside it, outward for leaves and stubs, inward otherwise; upright in radial mode. */
+function placeLabel(text: d3.Selection<SVGTextElement, Node, null, undefined>, n: Node, layout: Layout): void {
+  const r = radius(n.data) + (isStub(n.data) ? 3 : 4);
+  const outward = isCollapsed(n);
+  if (layout === "h") {
+    // Outward labels sit right of the node; letters of open nodes sit above-left,
+    // clear of the link coming in from the left.
+    text
+      .attr("transform", null)
+      .attr("x", outward ? r : -(r - 2))
+      .attr("y", outward ? 0 : -(r - 1))
+      .attr("dy", outward ? "0.32em" : "0")
+      .attr("text-anchor", outward ? "start" : "end");
+    return;
+  }
+  const angle = (n.x * 180) / Math.PI - 90;
+  const left = n.x > Math.PI;
+  const sign = outward !== left ? 1 : -1;
+  text
+    .attr("transform", `rotate(${round(left ? angle + 180 : angle)})`)
+    .attr("y", 0)
+    .attr("x", sign * r)
+    .attr("dy", "0.32em")
+    .attr("text-anchor", sign > 0 ? "start" : "end");
+}
+
+/** A plain-text account of a view: the path, the strongest continuations and the neighboring branches. */
+export function describeView(view: TrieView, limit = 8): string[] {
+  const path: TrieNode[] = [];
+  let n: TrieNode | undefined = view.root;
+  while (n) {
+    if (n.id !== 0) path.push(n);
+    if (n.id === view.target) break;
+    n = n.children.find((c) => c.role === "path" || c.role === "target");
+  }
+  const target = path[path.length - 1] ?? view.root;
+  const lines: string[] = [];
+  if (!view.found) lines.push(`“${view.query}” is not in the trie; showing the longest matching prefix “${view.target_prefix}”.`);
+  if (path.length) lines.push(`Path from the root: ${path.map((p) => p.prefix + (p.word ? " (word)" : "")).join(" → ")}.`);
+  const words = target.subtree_words;
+  lines.push(
+    target.prefix
+      ? `${plural(words, "word")} start with “${target.prefix}” (${plural(target.subtree_count, "occurrence")}).`
+      : `${plural(words, "word")} in all (${plural(target.subtree_count, "occurrence")}).`,
+  );
+  const desc: TrieNode[] = [];
+  const walk = (x: TrieNode) => {
+    for (const c of x.children) {
+      if (c.word) desc.push(c);
+      walk(c);
+    }
+  };
+  walk(target);
+  desc.sort((a, b) => b.count - a.count);
+  if (desc.length)
+    lines.push(`Most frequent continuations: ${desc.slice(0, limit).map((d) => `${d.prefix} (${fmt(d.count)})`).join(", ")}.`);
+  const neighbors: TrieNode[] = [];
+  const collect = (x: TrieNode) => {
+    for (const c of x.children) {
+      if (c.role === "sibling") neighbors.push(c);
+      else if (c.role === "path" || c.role === "target") collect(c);
+    }
+  };
+  collect(view.root);
+  // Nearest branches (deepest) first, then the strongest.
+  neighbors.sort((a, b) => b.depth - a.depth || b.subtree_count - a.subtree_count);
+  if (neighbors.length)
+    lines.push(`Neighboring branches: ${neighbors.slice(0, limit).map((d) => `${d.prefix}… (${fmt(d.subtree_count)})`).join(", ")}.`);
+  return lines;
+}
+
+/** Merges an `expand` result into the view, recomputing the remaining "+N more". */
+export function mergeExpansion(view: TrieView, expanded: TrieNode): void {
+  const target = findNode(view.root, expanded.id);
+  if (!target) return;
+  const byId = new Map(target.children.map((c) => [c.id, c]));
+  for (const c of expanded.children) if (!byId.has(c.id)) byId.set(c.id, c);
+  const kids = [...byId.values()].sort((a, b) => (a.ch < b.ch ? -1 : a.ch > b.ch ? 1 : 0));
+  target.children = kids;
+  const hidden = expanded.children.length + (expanded.more?.nodes ?? 0) - kids.length;
+  target.more =
+    hidden > 0
+      ? {
+          nodes: hidden,
+          words: target.subtree_words - (target.word ? 1 : 0) - d3.sum(kids, (k) => k.subtree_words),
+          count: target.subtree_count - target.count - d3.sum(kids, (k) => k.subtree_count),
+        }
+      : null;
+  view.node_count = countNodes(view.root);
+}
+
+export function findNode(n: TrieNode, id: number): TrieNode | null {
+  if (n.id === id) return n;
+  for (const c of n.children) {
+    const f = findNode(c, id);
+    if (f) return f;
+  }
+  return null;
+}
+
+function countNodes(n: TrieNode): number {
+  return 1 + d3.sum(n.children, countNodes);
+}

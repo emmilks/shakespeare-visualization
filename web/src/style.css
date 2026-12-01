@@ -1,0 +1,680 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5;
+
+  --bg: #fbfaf7;
+  --fg: #1f2328;
+  --muted: #6b7280;
+  --line: #d9d6cf;
+  --surface: #ffffff;
+  --target: #c2410c;
+  --path: #9a3412;
+  --descendant: #2563eb;
+  --sibling: #64748b;
+  --link: #94a3b8;
+  --halo: var(--bg);
+  --fg-2: #52514e;
+  --axis: #c3c2b7;
+  /* Genre colors (categorical slots 1–5, validated light and dark). */
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --mark-bg: #fde8b4;
+  --plot-background: var(--surface);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171a;
+    --fg: #e6e6e3;
+    --muted: #9aa0a6;
+    --line: #34373c;
+    --surface: #1d2024;
+    --target: #fb923c;
+    --path: #fdba74;
+    --descendant: #60a5fa;
+    --sibling: #94a3b8;
+    --link: #64748b;
+    --fg-2: #c3c2b7;
+    --axis: #45474b;
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --series-4: #c98500;
+    --series-5: #d55181;
+    --mark-bg: #5c4310;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* --- Toolbar ------------------------------------------------------------ */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.toolbar h1 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+}
+
+input[type="search"] {
+  width: min(22rem, 80vw);
+  font: inherit;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+}
+
+button {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.segmented {
+  display: inline-flex;
+}
+
+.segmented button {
+  border-radius: 0;
+}
+
+.segmented button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.segmented button:last-child {
+  border-radius: 0 6px 6px 0;
+  border-left: none;
+}
+
+.segmented button[aria-checked="true"] {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+
+:focus-visible {
+  outline: 2px solid var(--target);
+  outline-offset: 2px;
+}
+
+/* --- Main ----------------------------------------------------------------- */
+
+main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.viz {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 72vh;
+}
+
+.dash {
+  padding: 0.75rem 1rem 2rem;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+
+/* Wide screens: trie on the left, dashboard scrolling on the right. */
+@media (min-width: 1100px) {
+  body {
+    height: 100vh;
+    overflow: hidden;
+  }
+  main {
+    grid-template-columns: minmax(0, 1.15fr) minmax(460px, 1fr);
+  }
+  .viz {
+    height: auto;
+  }
+  .dash {
+    overflow-y: auto;
+    border-top: none;
+    border-left: 1px solid var(--line);
+  }
+}
+
+.info {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  font-size: 0.95rem;
+  min-height: 2.4rem;
+}
+
+.link-button {
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--descendant);
+  text-decoration: underline;
+  font-size: inherit;
+}
+
+.chart {
+  flex: 1;
+  min-height: 300px;
+  position: relative;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.1rem;
+  margin: 0;
+  padding: 0.45rem 1rem 0.6rem;
+  list-style: none;
+  font-size: 0.8rem;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.swatch {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.swatch.ring {
+  background: none;
+  border: 1.5px solid var(--fg);
+}
+
+/* --- Trie ----------------------------------------------------------------- */
+
+svg.trie {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+svg.trie:active {
+  cursor: grabbing;
+}
+
+.role-target {
+  --c: var(--target);
+}
+.role-path {
+  --c: var(--path);
+}
+.role-descendant {
+  --c: var(--descendant);
+}
+.role-sibling {
+  --c: var(--sibling);
+}
+.role-stub {
+  --c: var(--muted);
+}
+
+.links path {
+  fill: none;
+  stroke: var(--link);
+  stroke-linecap: round;
+}
+
+.links path.role-path,
+.links path.role-target {
+  stroke: var(--path);
+}
+
+.links path.role-stub {
+  stroke-dasharray: 2 3;
+}
+
+.node {
+  cursor: pointer;
+}
+
+.node .dot {
+  fill: var(--c);
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+
+.node .ring {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 1.4;
+}
+
+.node.role-stub .dot {
+  fill: var(--bg);
+  stroke: var(--muted);
+  stroke-dasharray: 2 1.5;
+}
+
+.node text {
+  fill: var(--fg);
+  paint-order: stroke;
+  stroke: var(--halo);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  user-select: none;
+}
+
+.node.role-target text {
+  font-weight: 700;
+  fill: var(--target);
+}
+
+.node.role-stub text {
+  fill: var(--muted);
+}
+
+.node:hover .dot,
+.node:focus-visible .dot {
+  stroke: var(--fg);
+  stroke-width: 2;
+}
+
+.node:focus-visible {
+  outline: none;
+}
+
+/* --- Dashboard ------------------------------------------------------------ */
+
+.notice {
+  margin: 0 0 0.75rem;
+  color: var(--fg-2);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.25rem, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 0.4rem;
+}
+
+.tile {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.55rem 0.75rem;
+}
+
+.tile-label {
+  font-size: 0.8rem;
+  color: var(--fg-2);
+}
+
+.tile-value {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.tile-value small {
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--fg-2);
+}
+
+.tile-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.firstlast {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--fg-2);
+}
+
+.panel {
+  margin-top: 1.4rem;
+}
+
+.panel h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.panel h3 {
+  margin: 0.3rem 0 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--fg-2);
+}
+
+.panel .sub {
+  margin: 0.1rem 0 0.5rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.panel .body {
+  min-width: 0;
+}
+
+.panel svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.panel figure {
+  margin: 0;
+}
+
+/* Plot's own color legend */
+.panel [class$="-swatches"] {
+  font-size: 0.8rem;
+  color: var(--fg-2);
+  margin-bottom: 0.3rem;
+}
+
+.empty {
+  color: var(--muted);
+  font-size: 0.88rem;
+  margin: 0.3rem 0;
+}
+
+.two-col {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.5rem 1.25rem;
+}
+
+.toggle.small {
+  font-size: 0.82rem;
+  color: var(--fg-2);
+  margin-bottom: 0.4rem;
+}
+
+.bar-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.85rem;
+}
+
+.bar-list li {
+  display: grid;
+  grid-template-columns: minmax(6rem, 40%) 1fr 3.5rem;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.12rem 0;
+}
+
+.bl-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+button.bl-label {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: inherit;
+  color: var(--descendant);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+.bl-label small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.bl-track {
+  height: 10px;
+}
+
+.bl-bar {
+  display: block;
+  height: 100%;
+  background: var(--series-1);
+  border-radius: 0 4px 4px 0;
+}
+
+.bl-val {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-2);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.85rem;
+  margin: 0.4rem 0;
+}
+
+.pager button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.kwic-scroll {
+  overflow-x: auto;
+}
+
+table.kwic {
+  border-collapse: collapse;
+  font-size: 0.84rem;
+  width: 100%;
+}
+
+.kwic th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--fg-2);
+  border-bottom: 1px solid var(--line);
+  padding: 0.25rem 0.4rem;
+}
+
+.kwic td {
+  padding: 0.3rem 0.4rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  vertical-align: top;
+}
+
+.kwic .k-before {
+  text-align: right;
+}
+
+.kwic .k-match {
+  white-space: nowrap;
+}
+
+.kwic .k-where {
+  font-size: 0.78rem;
+  color: var(--fg-2);
+  min-width: 9rem;
+}
+
+.k-speaker {
+  font-variant: small-caps;
+  color: var(--muted);
+}
+
+.kwic mark {
+  background: var(--mark-bg);
+  color: inherit;
+  font-weight: 600;
+  padding: 0 0.15em;
+  border-radius: 3px;
+}
+
+@media (max-width: 600px) {
+  .toolbar h1 {
+    font-size: 0.95rem;
+  }
+  .legend {
+    display: none;
+  }
+}
+
+/* --- Table views and the trie as text --------------------------------------- */
+
+.table-view {
+  margin-top: 0.3rem;
+  font-size: 0.82rem;
+}
+
+.table-view summary,
+.trie-text summary {
+  cursor: pointer;
+  color: var(--fg-2);
+}
+
+.table-scroll {
+  overflow-x: auto;
+  max-height: 22rem;
+  overflow-y: auto;
+  margin-top: 0.3rem;
+}
+
+table.data {
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+table.data th,
+table.data td {
+  padding: 0.15rem 0.6rem 0.15rem 0;
+  text-align: left;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+table.data thead th {
+  color: var(--fg-2);
+  font-weight: 600;
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+}
+
+table.data tbody th {
+  font-weight: 400;
+}
+
+table.data .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.trie-text #trie-text {
+  max-width: 70ch;
+  color: var(--fg);
+}
+
+.trie-text #trie-text p {
+  margin: 0.3rem 0;
+}
+
+/* --- Windows high contrast / forced colors ----------------------------------- */
+
+@media (forced-colors: active) {
+  :root {
+    --bg: Canvas;
+    --surface: Canvas;
+    --fg: CanvasText;
+    --fg-2: CanvasText;
+    --muted: GrayText;
+    --line: GrayText;
+    --axis: CanvasText;
+    --link: GrayText;
+    --halo: Canvas;
+    --target: Highlight;
+    --path: Highlight;
+    --descendant: LinkText;
+    --sibling: GrayText;
+    --series-1: Highlight;
+    --mark-bg: Highlight;
+  }
+  /* Keep the token colors in the SVG (genre colors stay; labels and tables carry identity). */
+  svg {
+    forced-color-adjust: none;
+  }
+  .bl-bar {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  .swatch {
+    forced-color-adjust: none;
+  }
+  .kwic mark {
+    color: HighlightText;
+  }
+}
