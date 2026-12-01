@@ -17,6 +17,7 @@ pub mod segment;
 pub mod stats;
 pub mod tokenize;
 pub mod trie;
+pub mod view;
 pub mod works;
 
 pub use corpus::Corpus;

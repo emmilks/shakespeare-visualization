@@ -1,0 +1,16 @@
+[package]
+name = "shakespeare-wasm"
+description = "wasm-bindgen wrapper around the corpus crate, used by the web worker."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+corpus = { path = "../corpus" }
+wasm-bindgen = "0.2"
+
+[dev-dependencies]
+wasm-bindgen-test = "0.3"
