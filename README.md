@@ -1,0 +1,156 @@
+# Shakespeare Trie Explorer
+
+Search a word from the complete works of Shakespeare (Project Gutenberg eBook #100), see it highlighted in a trie
+alongside the words that share its prefix, and explore statistics about it on a dashboard. Text processing is in
+Rust, compiled to WASM so everything runs in the browser.
+
+## Status
+
+| Phase | What | State |
+|---|---|---|
+| 1 | Download and split the text into works, acts, scenes, speakers, stage directions | done |
+| 2 | Tokenizer (elisions, hyphenated words kept whole) | done |
+| 3 | Index, trie, stats; `corpus.bin`; `stats` command | done |
+| 4 | WASM interface in a Web Worker | done |
+| 5 | Trie view (horizontal / radial) | done |
+| 6 | Dashboard | done |
+| 7 | Tests, performance, polish | done |
+
+## Prerequisites
+
+Rust (stable), the `wasm32-unknown-unknown` target, `wasm-pack`, Node.js LTS. `curl` is used once to download the
+text (it ships with Windows 10+).
+
+## Phase 1: build and check the corpus
+
+From the repo root:
+
+```powershell
+cargo test                 # tokenizer and segmentation tests (both editions)
+cargo run -p ingest        # downloads data/raw/pg100.txt once, then writes data/debug/
+```
+
+Options: `--refresh` re-downloads the text, `--input PATH` uses a different file, `--no-dump` skips the debug files.
+If every download fails, save the text by hand as `data/raw/pg100.txt`.
+
+### Source text and editions
+
+`ingest` tries gutenberg.org first and falls back to the MIT OpenCourseWare copy. The URL used is saved in
+`data/raw/pg100.source.txt`. The two sources are different editions, and both are supported:
+
+| | Modern Gutenberg edition | 1994 World Library edition (MIT copy) |
+|---|---|---|
+| Works | 44: all plays, sonnets and poems | 38: 36 plays, the Sonnets, A Lover's Complaint |
+| Missing | — | Pericles, The Two Noble Kinsmen, Venus and Adonis, The Rape of Lucrece, The Passionate Pilgrim, The Phoenix and the Turtle |
+| Layout | speaker on its own line, `[_Exit._]` | `  NAME. speech` inline, right-aligned `Exit`, abbreviations like `Ham.` |
+| Terms | public domain | the repeated notice allows personal, non-commercial use only |
+
+The 1994 edition is fine for local use. Before publishing the app, switch to the modern edition
+(`cargo run -p ingest -- --refresh` once gutenberg.org is reachable).
+
+Then read `data/debug/summary.txt`:
+
+- **PER WORK**: every work should have sensible acts / scenes / speaker counts. Plays with 0 acts or very high
+  `unattr` (text with no speaker) point to a segmentation problem.
+- **PLAY LAYOUTS**: the indentation detected for each play (the 1994 edition varies by play).
+- **WARNINGS**: titles not found, plays without a Dramatis Personæ, unclosed brackets.
+- **REVIEW** sections: one-speech speakers (misdetected capitalized lines?), the first words of stage directions,
+  indented lines treated as speech (missed directions?), and text with no speaker.
+
+Each `data/debug/NN-work.txt` shows every piece of the work with its kind
+(`T` text, `S` speaker, `D` direction, `H` heading, `FM` front matter), act.scene, and speaker.
+
+## Phase 3: query from the terminal
+
+`cargo run -p ingest` also writes `web/public/corpus.bin` (about 9 MB), the file the browser will load. The commands
+below read that same file, so what they print is what the dashboard will show. Add `--release` for speed.
+
+```powershell
+cargo run --release -p ingest -- stats love            # word statistics + first 10 concordance lines
+cargo run --release -p ingest -- stats lov             # not a word, so a prefix: all 54 words starting "lov"
+cargo run --release -p ingest -- stats exeunt --stage  # include speaker names and stage directions
+cargo run --release -p ingest -- stats love --json     # the JSON the browser will receive
+cargo run --release -p ingest -- stats loev            # not found: "Did you mean: love?"
+cargo run --release -p ingest -- complete self-        # most frequent words starting with "self-"
+```
+
+What `stats` reports:
+
+- **Occurrences**: count, rate per million words, frequency rank and top-% of the vocabulary.
+- **Spread**: works it appears in; Gries' DP dispersion (0 = spread like the corpus, 1 = concentrated); unique-to-one-work
+  and hapax (occurs once) flags; first and last occurrence.
+- **Trie**: depth, how many words start with it, longest extension, sibling branches, share of its parent prefix.
+- **By genre / by work**: counts and rates per 10,000 words (works carry approximate composition years for a timeline).
+- **Speakers**: who says it most, and who says it most often relative to how much they speak (≥ 1,000 words).
+- **Collocates**: words within 4 words of it more often than chance (log-likelihood), with and without function words.
+- **Position within plays**: 20-bin histogram from the start to the end of each play.
+- **Concordance**: each occurrence in its source line, with work, act.scene, speaker and line number.
+
+## Run the explorer
+
+```
+cd web
+npm install
+npm run build:data   # ingest (corpus.bin) + wasm-pack build (web/src/wasm)
+npm run dev          # http://localhost:5173
+```
+
+The page loads `corpus.bin` into the WASM module in a Web Worker (about 0.4 s) and draws the trie around the
+search word. Type a word or prefix (`/` focuses the search box); click a node to search its prefix, or a **+N** stub
+to show hidden branches; drag and scroll to pan and zoom. "Stage text" also counts speaker names and stage directions,
+and the layout toggle switches between a horizontal and a radial tree. Beside the trie (below it on narrow screens),
+the dashboard shows the word's statistics: counts by genre and work, over time and through each play, speakers,
+collocates, related words, its place on the rank–frequency curve, and a paged concordance. Hover a chart for
+details; click a word in the lists to search it. The URL keeps the state:
+`?w=love&stage=0&layout=h`.
+
+In the browser console, `window.api` is the client from `web/src/api.ts`:
+
+```
+await api.stats("love")        // same numbers as `ingest -- stats love`
+await api.kwic("love", false, 0, 10)
+await api.complete("self-")
+await api.trieView("love")     // the focused trie subtree for the visualization
+```
+
+## Tests
+
+```
+cargo test                          # Rust: corpus, real-corpus trie snapshots, Explorer
+wasm-pack test --node crates/wasm   # Explorer compiled to WebAssembly
+cd web
+npm test                            # Vitest unit tests
+npm run test:e2e                    # Playwright smoke test (uses the installed Microsoft Edge)
+```
+
+The real-corpus tests read `web/public/corpus.bin` (run `npm run build:data` first). After an intended change to
+the trie view or the edition, accept new snapshots with `UPDATE_SNAPSHOTS=1 cargo test -p corpus --test real_corpus`.
+
+## Counting rules
+
+- Counted by default: spoken text in plays, and the poems.
+- Toggle adds: speaker names (`HAMLET.`) and stage directions (`Enter …`, `[_Aside._]`).
+- Never counted: titles, years, bylines, act/scene headings and locations, sonnet numbers, capitalized dedications and
+  song titles, each play's contents list and Dramatis Personæ, and the 1994 edition's copyright notices.
+- Words are lowercased. `’tis`, `o’er`, `th’` keep their apostrophes; `self-love` and `by-and-by` stay one word;
+  `--` splits words. The 1994 edition writes some dashes as a single hyphen (`pity-they are virtues`); a hyphen
+  followed by a clause-starting word (`they`, `and`, `the`, …) or by a capital is treated as a dash.
+- Songs inside plays count as spoken text. Speaker names are kept as the edition writes them (the 1994 edition
+  abbreviates some, e.g. `Ham.` in Hamlet).
+
+## Layout
+
+```
+crates/corpus   segmentation, tokenizer, corpus.bin format, index, trie, stats, JSON; no IO, no dependencies
+crates/ingest   CLI: download, run the pipeline, debug dump, write web/public/corpus.bin; stats / complete
+crates/wasm     wasm-bindgen wrapper (Explorer); built into web/src/wasm by wasm-pack
+                examples/hyphens.rs: hyphenated-word report for checking the dash rule
+web/            Vite + TypeScript + D3 / Observable Plot front end: main.ts, trie-chart.ts, dashboard.ts, state.ts, format.ts,
+                worker.ts, api.ts, types.ts; test/ (Vitest), e2e/ (Playwright)
+data/raw        downloaded text (git-ignored)
+data/debug      segmentation dump (git-ignored)
+web/public/corpus.bin   generated corpus for the browser (git-ignored)
+web/src/wasm            generated WASM package (git-ignored)
+```
+
+Work metadata (genre, approximate year) lives in `crates/corpus/src/works.rs`.
