@@ -1,0 +1,9 @@
+[package]
+name = "ingest"
+description = "Downloads Project Gutenberg eBook #100 once, runs the corpus pipeline, writes debug dumps (and later corpus.bin)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+corpus = { path = "../corpus" }

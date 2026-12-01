@@ -1,0 +1,73 @@
+//! The tokenized corpus. Phase 3 adds postings, span tables and the trie on top.
+
+use std::collections::HashMap;
+
+use crate::segment::{segment, Kind, Segmented};
+use crate::tokenize::tokenize_into;
+
+pub struct Corpus {
+    pub seg: Segmented,
+    /// Word id → word.
+    pub vocab: Vec<String>,
+    pub word_ids: HashMap<String, u32>,
+    /// The whole corpus as word ids, in reading order.
+    pub tokens: Vec<u32>,
+    /// For each token, the index of its chunk in `seg.chunks` (gives work,
+    /// act, scene, speaker, kind and source line).
+    pub token_chunk: Vec<u32>,
+}
+
+impl Corpus {
+    pub fn build(raw: &str) -> Corpus {
+        let seg = segment(raw);
+        let mut vocab = Vec::new();
+        let mut word_ids: HashMap<String, u32> = HashMap::new();
+        let mut tokens = Vec::new();
+        let mut token_chunk = Vec::new();
+        let mut buf = Vec::new();
+
+        for (ci, chunk) in seg.chunks.iter().enumerate() {
+            buf.clear();
+            tokenize_into(&chunk.text, &mut buf);
+            for word in buf.drain(..) {
+                let id = match word_ids.get(&word) {
+                    Some(&id) => id,
+                    None => {
+                        let id = vocab.len() as u32;
+                        vocab.push(word.clone());
+                        word_ids.insert(word, id);
+                        id
+                    }
+                };
+                tokens.push(id);
+                token_chunk.push(ci as u32);
+            }
+        }
+
+        Corpus { seg, vocab, word_ids, tokens, token_chunk }
+    }
+
+    pub fn kind_of(&self, token: usize) -> Kind {
+        self.seg.chunks[self.token_chunk[token] as usize].kind
+    }
+
+    /// Occurrences of every word id under the given counting mode.
+    pub fn word_counts(&self, include_stage: bool) -> Vec<u64> {
+        let mut counts = vec![0u64; self.vocab.len()];
+        for (t, &w) in self.tokens.iter().enumerate() {
+            if self.kind_of(t).counted(include_stage) {
+                counts[w as usize] += 1;
+            }
+        }
+        counts
+    }
+
+    /// Number of tokens of each kind, indexed by `Kind as usize`.
+    pub fn kind_totals(&self) -> [u64; 5] {
+        let mut totals = [0u64; 5];
+        for t in 0..self.tokens.len() {
+            totals[self.kind_of(t) as usize] += 1;
+        }
+        totals
+    }
+}

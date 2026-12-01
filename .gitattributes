@@ -1,0 +1,4 @@
+# Keep LF line endings on every platform: the test fixtures and snapshots are compared byte for byte.
+* text=auto eol=lf
+*.bin binary
+*.wasm binary

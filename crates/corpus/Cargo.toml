@@ -1,0 +1,8 @@
+[package]
+name = "corpus"
+description = "Shakespeare corpus: segmentation, tokenizer, index, trie and stats. Pure Rust, no IO, compiles to WASM."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

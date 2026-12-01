@@ -1,0 +1,668 @@
+//! Dashboard statistics for a search: a whole word (`love`) or, when the input
+//! is not a counted word, a prefix (`lov` → every word starting with "lov").
+
+use std::collections::HashMap;
+
+use crate::index::{genre_index, mode, Index, GENRES};
+use crate::json::Json;
+use crate::segment::Kind;
+use crate::tokenize::{normalize_query, tokenize_spans};
+use crate::trie::NodeId;
+
+/// Bins in the position-within-play histogram.
+pub const POSITION_BINS: usize = 20;
+/// Tokens on each side considered for collocates.
+pub const WINDOW: usize = 4;
+/// Speakers need this many spoken words to appear in the by-rate ranking.
+pub const MIN_SPEAKER_WORDS: u64 = 1000;
+
+/// Function words (Early Modern English included) left out of the main
+/// collocate list, which otherwise fills up with "i", "my", "the".
+pub const STOPWORDS: &[&str] = &[
+    "a", "about", "after", "again", "against", "all", "am", "an", "and", "any", "are", "art", "as", "at",
+    "be", "been", "being", "but", "by", "can", "could", "did", "didst", "do", "does", "doth", "dost",
+    "for", "from", "had", "hadst", "has", "hast", "hath", "have", "he", "her", "here", "hers", "him",
+    "his", "how", "i", "if", "in", "into", "is", "it", "its", "it's", "let", "may", "me", "might",
+    "mine", "more", "most", "much", "must", "my", "myself", "no", "nor", "not", "now", "o", "of",
+    "on", "or", "our", "ours", "shall", "shalt", "she", "should", "so", "some", "such", "than",
+    "that", "the", "thee", "their", "them", "then", "there", "these", "they", "this", "those",
+    "thou", "thus", "thy", "thine", "thyself", "to", "too", "up", "upon", "us", "very", "was",
+    "we", "were", "what", "when", "where", "which", "while", "who", "whom", "why", "will", "wilt",
+    "with", "would", "ye", "yet", "you", "your", "yours", "'tis", "i'll", "i'm", "th'", "o'", "i'",
+    "an't", "'em", "ay", "nay", "sir", "come", "go", "make", "well", "good",
+];
+
+// ---------------------------------------------------------------------------
+// Query resolution
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct Query {
+    /// Normalized search text.
+    pub text: String,
+    /// Trie node for the text.
+    pub node: NodeId,
+    /// The text is itself a counted word (otherwise it is a prefix).
+    pub is_word: bool,
+    /// Word ids the statistics cover: the word itself, or every word under the prefix.
+    pub words: Vec<u32>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Resolved {
+    Found(Query),
+    NotFound {
+        query: String,
+        /// Close words (edit distance), most likely first.
+        suggestions: Vec<String>,
+        /// The text only occurs in speaker names or stage directions.
+        stage_only: bool,
+    },
+}
+
+pub fn resolve(ix: &Index, raw: &str, include_stage: bool) -> Resolved {
+    let m = mode(include_stage);
+    let text = normalize_query(raw);
+    let not_found = |stage_only: bool| {
+        let max = if text.chars().count() <= 4 { 1 } else { 2 };
+        let suggestions = if text.is_empty() {
+            Vec::new()
+        } else {
+            ix.trie.suggest(&text, max, 5, m).into_iter().map(|(w, _)| ix.corpus.vocab[w as usize].clone()).collect()
+        };
+        Resolved::NotFound { query: text.clone(), suggestions, stage_only }
+    };
+    if text.is_empty() || text.contains(char::is_whitespace) {
+        return not_found(false);
+    }
+    let Some(node) = ix.trie.find(&text) else { return not_found(false) };
+    let n = ix.trie.node(node);
+    if n.subtree_words[m] == 0 {
+        return not_found(m == 0 && n.subtree_words[1] > 0);
+    }
+    let is_word = n.word.is_some() && n.count[m] > 0;
+    let words = if is_word { vec![n.word.unwrap()] } else { ix.trie.words_under(node, m) };
+    Resolved::Found(Query { text, node, is_word, words })
+}
+
+// ---------------------------------------------------------------------------
+// Result types
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct Location {
+    pub work: u16,
+    pub work_short: String,
+    pub act: u8,
+    pub scene: u8,
+    pub speaker: Option<String>,
+    /// 1-based line number in the downloaded text file.
+    pub line_number: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct WorkCount {
+    pub work: u16,
+    pub count: u64,
+    /// Counted tokens in the work.
+    pub tokens: u64,
+    pub per_10k: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct GenreCount {
+    pub genre: &'static str,
+    pub count: u64,
+    pub tokens: u64,
+    pub per_10k: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct SpeakerCount {
+    pub name: String,
+    pub work_short: String,
+    pub count: u64,
+    /// Total words this speaker speaks.
+    pub speaker_words: u64,
+    pub per_1k: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Collocate {
+    pub word: String,
+    /// Times it occurs within the window.
+    pub together: u64,
+    /// Its total frequency.
+    pub total: u64,
+    /// Log-likelihood (G²) of the association; larger is stronger.
+    pub ll: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct TrieFacts {
+    /// Characters in the query.
+    pub depth: u16,
+    /// Distinct counted words starting with the query (the word itself included).
+    pub words_with_prefix: u32,
+    /// Words that extend the query (excluding the query word itself).
+    pub extensions: u32,
+    pub longest_extension: Option<String>,
+    /// Other branches at the same point (children of the parent node, minus this one).
+    pub siblings: u32,
+    /// This branch's share of all occurrences under the parent node.
+    pub share_of_parent: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Stats {
+    pub query: String,
+    pub is_word: bool,
+    pub include_stage: bool,
+    pub frequency: u64,
+    pub corpus_tokens: u64,
+    pub per_million: f64,
+    /// Rank among all words by frequency (1 = most frequent); words only.
+    pub rank: Option<u32>,
+    pub vocab_size: u32,
+    /// Rank as a percentage of the vocabulary (0.1 = in the top 0.1%).
+    pub top_percent: Option<f64>,
+    /// Distinct words covered (1 for a word).
+    pub distinct_words: u32,
+    /// For a prefix: the most frequent words under it.
+    pub words: Vec<(String, u64)>,
+    pub by_work: Vec<WorkCount>,
+    pub by_genre: Vec<GenreCount>,
+    pub works_containing: u32,
+    /// Gries' deviation of proportions across works: 0 = spread exactly like
+    /// the corpus, 1 = all in one tiny work.
+    pub dispersion_dp: f64,
+    pub top_speakers: Vec<SpeakerCount>,
+    /// Speakers with at least [`MIN_SPEAKER_WORDS`] words, by rate.
+    pub top_speakers_by_rate: Vec<SpeakerCount>,
+    /// Collocates without [`STOPWORDS`].
+    pub collocates: Vec<Collocate>,
+    /// Collocates including function words.
+    pub collocates_all: Vec<Collocate>,
+    /// Occurrences in plays by position within the play (start → end).
+    pub position_histogram: Vec<u64>,
+    pub trie: TrieFacts,
+    pub first: Option<Location>,
+    pub last: Option<Location>,
+    pub hapax: bool,
+    /// Short title of the only work it appears in, if just one.
+    pub unique_work: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Computation
+// ---------------------------------------------------------------------------
+
+pub fn location(ix: &Index, token: u32) -> Location {
+    let seg = &ix.corpus.seg;
+    let chunk = &seg.chunks[ix.corpus.token_chunk[token as usize] as usize];
+    Location {
+        work: chunk.work,
+        work_short: seg.works[chunk.work as usize].short.clone(),
+        act: chunk.act,
+        scene: chunk.scene,
+        speaker: chunk.speaker.map(|s| seg.speakers[s as usize].name.clone()),
+        line_number: chunk.line + seg.line_offset + 1,
+    }
+}
+
+pub fn compute(ix: &Index, q: &Query, include_stage: bool) -> Stats {
+    let m = mode(include_stage);
+    let seg = &ix.corpus.seg;
+    let positions = ix.positions(&q.words, m);
+    let f = positions.len() as u64;
+    let n = ix.totals[m];
+
+    // Words under a prefix.
+    let mut words: Vec<(String, u64)> =
+        q.words.iter().map(|&w| (ix.corpus.vocab[w as usize].clone(), ix.counts[m][w as usize])).collect();
+    words.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    words.truncate(50);
+
+    // By work, genre; dispersion.
+    let mut per_work = vec![0u64; seg.works.len()];
+    let mut per_speaker: HashMap<u32, u64> = HashMap::new();
+    let mut histogram = vec![0u64; POSITION_BINS];
+    for &t in &positions {
+        let chunk = &seg.chunks[ix.corpus.token_chunk[t as usize] as usize];
+        let w = chunk.work as usize;
+        per_work[w] += 1;
+        if ix.token_kind[t as usize] == Kind::Text {
+            if let Some(sp) = chunk.speaker {
+                *per_speaker.entry(sp).or_default() += 1;
+            }
+        }
+        if ix.is_play(w) {
+            let (start, end) = ix.work_ranges[w];
+            let frac = f64::from(t - start) / f64::from((end - start).max(1));
+            histogram[((frac * POSITION_BINS as f64) as usize).min(POSITION_BINS - 1)] += 1;
+        }
+    }
+    let by_work: Vec<WorkCount> = (0..seg.works.len())
+        .map(|w| {
+            let tokens = ix.work_totals[m][w];
+            WorkCount { work: w as u16, count: per_work[w], tokens, per_10k: rate(per_work[w], tokens, 10_000.0) }
+        })
+        .collect();
+    let mut genre_counts = [0u64; 5];
+    for (w, work) in seg.works.iter().enumerate() {
+        genre_counts[genre_index(work.genre)] += per_work[w];
+    }
+    let by_genre: Vec<GenreCount> = GENRES
+        .iter()
+        .enumerate()
+        .map(|(i, g)| {
+            let tokens = ix.genre_totals[m][i];
+            GenreCount { genre: g.as_str(), count: genre_counts[i], tokens, per_10k: rate(genre_counts[i], tokens, 10_000.0) }
+        })
+        .collect();
+    let works_containing = per_work.iter().filter(|&&c| c > 0).count() as u32;
+    let dispersion_dp = if f == 0 || n == 0 {
+        0.0
+    } else {
+        0.5 * (0..seg.works.len())
+            .map(|w| (per_work[w] as f64 / f as f64 - ix.work_totals[m][w] as f64 / n as f64).abs())
+            .sum::<f64>()
+    };
+
+    // Speakers.
+    let speaker_row = |sp: u32, count: u64| {
+        let s = &seg.speakers[sp as usize];
+        let total = ix.speaker_totals[sp as usize];
+        SpeakerCount {
+            name: s.name.clone(),
+            work_short: seg.works[s.work as usize].short.clone(),
+            count,
+            speaker_words: total,
+            per_1k: rate(count, total, 1000.0),
+        }
+    };
+    let mut speakers: Vec<(u32, u64)> = per_speaker.into_iter().collect();
+    speakers.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let top_speakers = speakers.iter().take(10).map(|&(sp, c)| speaker_row(sp, c)).collect();
+    let mut by_rate: Vec<SpeakerCount> = speakers
+        .iter()
+        .filter(|&&(sp, _)| ix.speaker_totals[sp as usize] >= MIN_SPEAKER_WORDS)
+        .map(|&(sp, c)| speaker_row(sp, c))
+        .collect();
+    by_rate.sort_by(|a, b| b.per_1k.total_cmp(&a.per_1k).then(b.count.cmp(&a.count)));
+    by_rate.truncate(10);
+
+    let rank = q.is_word.then(|| ix.rank[m][q.words[0] as usize]);
+    let vocab_size = ix.vocab_size[m];
+    let unique_work = (works_containing == 1)
+        .then(|| per_work.iter().position(|&c| c > 0).map(|w| seg.works[w].short.clone()))
+        .flatten();
+
+    Stats {
+        query: q.text.clone(),
+        is_word: q.is_word,
+        include_stage,
+        frequency: f,
+        corpus_tokens: n,
+        per_million: rate(f, n, 1_000_000.0),
+        rank,
+        vocab_size,
+        top_percent: rank.map(|r| 100.0 * f64::from(r) / f64::from(vocab_size.max(1))),
+        distinct_words: q.words.len() as u32,
+        words,
+        by_work,
+        by_genre,
+        works_containing,
+        dispersion_dp,
+        top_speakers,
+        top_speakers_by_rate: by_rate,
+        collocates: collocates(ix, q, &positions, m, 20, true),
+        collocates_all: collocates(ix, q, &positions, m, 20, false),
+        position_histogram: histogram,
+        trie: trie_facts(ix, q, m),
+        first: positions.first().map(|&t| location(ix, t)),
+        last: positions.last().map(|&t| location(ix, t)),
+        hapax: f == 1,
+        unique_work,
+    }
+}
+
+fn rate(count: u64, total: u64, per: f64) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        count as f64 * per / total as f64
+    }
+}
+
+fn trie_facts(ix: &Index, q: &Query, m: usize) -> TrieFacts {
+    let t = &ix.trie;
+    let node = t.node(q.node);
+    let parent = t.node(node.parent);
+    let siblings = parent.children.iter().filter(|&&c| c != q.node && t.node(c).subtree_words[m] > 0).count() as u32;
+    let longest = t
+        .longest_under(q.node, m)
+        .filter(|&l| !(q.is_word && l == q.node))
+        .map(|l| t.prefix_of(l));
+    TrieFacts {
+        depth: node.depth,
+        words_with_prefix: node.subtree_words[m],
+        extensions: node.subtree_words[m] - u32::from(q.is_word),
+        longest_extension: longest,
+        siblings,
+        share_of_parent: if q.node == 0 {
+            1.0
+        } else {
+            node.subtree_count[m] as f64 / parent.subtree_count[m].max(1) as f64
+        },
+    }
+}
+
+/// Words that occur within [`WINDOW`] counted tokens of the query more often
+/// than chance, ranked by Dunning's log-likelihood. Windows do not cross works.
+fn collocates(ix: &Index, q: &Query, positions: &[u32], m: usize, limit: usize, skip_stopwords: bool) -> Vec<Collocate> {
+    let include_stage = m == 1;
+    let seg = &ix.corpus.seg;
+    let mut together: HashMap<u32, u64> = HashMap::new();
+    let mut slots = 0u64;
+    let mut sorted_words = q.words.clone();
+    sorted_words.sort_unstable();
+    let in_query_sorted = |w: u32| sorted_words.binary_search(&w).is_ok();
+
+    for &p in positions {
+        let work = seg.chunks[ix.corpus.token_chunk[p as usize] as usize].work as usize;
+        let (start, end) = ix.work_ranges[work];
+        let mut visit = |t: u32| -> bool {
+            if !ix.token_kind[t as usize].counted(include_stage) {
+                return false;
+            }
+            let w = ix.corpus.tokens[t as usize];
+            slots += 1;
+            if !in_query_sorted(w) {
+                *together.entry(w).or_default() += 1;
+            }
+            true
+        };
+        let (mut taken, mut t) = (0, p);
+        while taken < WINDOW && t > start {
+            t -= 1;
+            taken += usize::from(visit(t));
+        }
+        let (mut taken, mut t) = (0, p + 1);
+        while taken < WINDOW && t < end {
+            taken += usize::from(visit(t));
+            t += 1;
+        }
+    }
+
+    let n = ix.totals[m] as f64;
+    let mut out: Vec<Collocate> = together
+        .into_iter()
+        .filter(|&(_, a)| a >= 3)
+        .filter(|&(w, _)| !skip_stopwords || !STOPWORDS.contains(&ix.corpus.vocab[w as usize].as_str()))
+        .filter_map(|(w, a)| {
+            let c2 = ix.counts[m][w as usize] as f64;
+            let a_f = a as f64;
+            let expected = slots as f64 * c2 / n;
+            if a_f <= expected {
+                return None;
+            }
+            let k11 = a_f;
+            let k12 = (slots as f64 - a_f).max(0.0);
+            let k21 = (c2 - a_f).max(0.0);
+            let k22 = (n - k11 - k12 - k21).max(0.0);
+            Some(Collocate {
+                word: ix.corpus.vocab[w as usize].clone(),
+                together: a,
+                total: c2 as u64,
+                ll: log_likelihood(k11, k12, k21, k22),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| b.ll.total_cmp(&a.ll).then(a.word.cmp(&b.word)));
+    out.truncate(limit);
+    out
+}
+
+/// Dunning's G² for a 2×2 contingency table.
+fn log_likelihood(k11: f64, k12: f64, k21: f64, k22: f64) -> f64 {
+    let n = k11 + k12 + k21 + k22;
+    let term = |k: f64, row: f64, col: f64| if k > 0.0 && row > 0.0 && col > 0.0 { k * (k * n / (row * col)).ln() } else { 0.0 };
+    2.0 * (term(k11, k11 + k12, k11 + k21)
+        + term(k12, k11 + k12, k12 + k22)
+        + term(k21, k21 + k22, k11 + k21)
+        + term(k22, k21 + k22, k12 + k22))
+}
+
+// ---------------------------------------------------------------------------
+// Concordance (KWIC)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug)]
+pub struct KwicEntry {
+    pub location: Location,
+    /// The source line split around the match.
+    pub before: String,
+    pub matched: String,
+    pub after: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Kwic {
+    pub total: u64,
+    pub offset: u64,
+    pub entries: Vec<KwicEntry>,
+}
+
+pub fn kwic(ix: &Index, q: &Query, include_stage: bool, offset: usize, limit: usize) -> Kwic {
+    let positions = ix.positions(&q.words, mode(include_stage));
+    let entries = positions.iter().skip(offset).take(limit).map(|&t| kwic_entry(ix, t)).collect();
+    Kwic { total: positions.len() as u64, offset: offset as u64, entries }
+}
+
+fn kwic_entry(ix: &Index, t: u32) -> KwicEntry {
+    let corpus = &ix.corpus;
+    let ci = corpus.token_chunk[t as usize];
+    let chunk = &corpus.seg.chunks[ci as usize];
+    let first_token = corpus.token_chunk.partition_point(|&c| c < ci);
+    let spans = tokenize_spans(&chunk.text);
+    let line = &corpus.seg.lines[chunk.line as usize];
+    let (s, e) = spans
+        .get(t as usize - first_token)
+        .map(|sp| (chunk.start as usize + sp.start, chunk.start as usize + sp.end))
+        .unwrap_or((0, 0));
+    KwicEntry {
+        location: location(ix, t),
+        before: line[..s].trim_start().to_string(),
+        matched: line[s..e].to_string(),
+        after: line[e..].trim_end().to_string(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Corpus overview
+// ---------------------------------------------------------------------------
+
+pub fn corpus_summary(ix: &Index) -> Json {
+    let seg = &ix.corpus.seg;
+    let works = seg
+        .works
+        .iter()
+        .enumerate()
+        .map(|(w, work)| {
+            Json::Obj(vec![
+                ("id", Json::int(w as u32)),
+                ("title", Json::str(&work.title)),
+                ("short", Json::str(&work.short)),
+                ("genre", Json::str(work.genre.as_str())),
+                ("year", Json::opt(work.year, Json::int)),
+                ("kind", Json::str(work.kind.as_str())),
+                ("tokens", Json::Arr(vec![Json::int(ix.work_totals[0][w]), Json::int(ix.work_totals[1][w])])),
+            ])
+        })
+        .collect();
+    let zipf = |m: usize| {
+        Json::Arr(ix.zipf_curve(m, 60).into_iter().map(|(r, c)| Json::Arr(vec![Json::int(r), Json::int(c)])).collect())
+    };
+    Json::Obj(vec![
+        ("edition", Json::str(seg.edition.as_str())),
+        ("tokens", Json::Arr(vec![Json::int(ix.totals[0]), Json::int(ix.totals[1])])),
+        ("vocab_size", Json::Arr(vec![Json::int(ix.vocab_size[0]), Json::int(ix.vocab_size[1])])),
+        ("works", Json::Arr(works)),
+        ("zipf", Json::Arr(vec![zipf(0), zipf(1)])),
+    ])
+}
+
+// ---------------------------------------------------------------------------
+// JSON
+// ---------------------------------------------------------------------------
+
+impl Location {
+    pub fn to_json(&self) -> Json {
+        Json::Obj(vec![
+            ("work", Json::int(self.work)),
+            ("work_short", Json::str(&self.work_short)),
+            ("act", Json::int(self.act)),
+            ("scene", Json::int(self.scene)),
+            ("speaker", Json::opt(self.speaker.as_deref(), Json::str)),
+            ("line_number", Json::int(self.line_number)),
+        ])
+    }
+}
+
+impl SpeakerCount {
+    fn to_json(&self) -> Json {
+        Json::Obj(vec![
+            ("name", Json::str(&self.name)),
+            ("work_short", Json::str(&self.work_short)),
+            ("count", Json::int(self.count)),
+            ("speaker_words", Json::int(self.speaker_words)),
+            ("per_1k", Json::num(self.per_1k)),
+        ])
+    }
+}
+
+impl Stats {
+    pub fn to_json(&self) -> Json {
+        Json::Obj(vec![
+            ("found", Json::Bool(true)),
+            ("query", Json::str(&self.query)),
+            ("is_word", Json::Bool(self.is_word)),
+            ("include_stage", Json::Bool(self.include_stage)),
+            ("frequency", Json::int(self.frequency)),
+            ("corpus_tokens", Json::int(self.corpus_tokens)),
+            ("per_million", Json::num(self.per_million)),
+            ("rank", Json::opt(self.rank, Json::int)),
+            ("vocab_size", Json::int(self.vocab_size)),
+            ("top_percent", Json::opt(self.top_percent, Json::num)),
+            ("distinct_words", Json::int(self.distinct_words)),
+            (
+                "words",
+                Json::Arr(self.words.iter().map(|(w, c)| Json::Arr(vec![Json::str(w), Json::int(*c)])).collect()),
+            ),
+            (
+                "by_work",
+                Json::Arr(
+                    self.by_work
+                        .iter()
+                        .map(|w| {
+                            Json::Obj(vec![
+                                ("work", Json::int(w.work)),
+                                ("count", Json::int(w.count)),
+                                ("tokens", Json::int(w.tokens)),
+                                ("per_10k", Json::num(w.per_10k)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+            (
+                "by_genre",
+                Json::Arr(
+                    self.by_genre
+                        .iter()
+                        .map(|g| {
+                            Json::Obj(vec![
+                                ("genre", Json::str(g.genre)),
+                                ("count", Json::int(g.count)),
+                                ("tokens", Json::int(g.tokens)),
+                                ("per_10k", Json::num(g.per_10k)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+            ("works_containing", Json::int(self.works_containing)),
+            ("dispersion_dp", Json::num(self.dispersion_dp)),
+            ("top_speakers", Json::Arr(self.top_speakers.iter().map(SpeakerCount::to_json).collect())),
+            ("top_speakers_by_rate", Json::Arr(self.top_speakers_by_rate.iter().map(SpeakerCount::to_json).collect())),
+            ("collocates", collocates_json(&self.collocates)),
+            ("collocates_all", collocates_json(&self.collocates_all)),
+            ("position_histogram", Json::Arr(self.position_histogram.iter().map(|&c| Json::int(c)).collect())),
+            (
+                "trie",
+                Json::Obj(vec![
+                    ("depth", Json::int(self.trie.depth)),
+                    ("words_with_prefix", Json::int(self.trie.words_with_prefix)),
+                    ("extensions", Json::int(self.trie.extensions)),
+                    ("longest_extension", Json::opt(self.trie.longest_extension.as_deref(), Json::str)),
+                    ("siblings", Json::int(self.trie.siblings)),
+                    ("share_of_parent", Json::num(self.trie.share_of_parent)),
+                ]),
+            ),
+            ("first", Json::opt(self.first.as_ref(), Location::to_json)),
+            ("last", Json::opt(self.last.as_ref(), Location::to_json)),
+            ("hapax", Json::Bool(self.hapax)),
+            ("unique_work", Json::opt(self.unique_work.as_deref(), Json::str)),
+        ])
+    }
+}
+
+fn collocates_json(list: &[Collocate]) -> Json {
+    Json::Arr(
+        list.iter()
+            .map(|c| {
+                Json::Obj(vec![
+                    ("word", Json::str(&c.word)),
+                    ("together", Json::int(c.together)),
+                    ("total", Json::int(c.total)),
+                    ("ll", Json::num(c.ll)),
+                ])
+            })
+            .collect(),
+    )
+}
+
+impl Kwic {
+    pub fn to_json(&self) -> Json {
+        Json::Obj(vec![
+            ("total", Json::int(self.total)),
+            ("offset", Json::int(self.offset)),
+            (
+                "entries",
+                Json::Arr(
+                    self.entries
+                        .iter()
+                        .map(|e| {
+                            Json::Obj(vec![
+                                ("location", e.location.to_json()),
+                                ("before", Json::str(&e.before)),
+                                ("matched", Json::str(&e.matched)),
+                                ("after", Json::str(&e.after)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+        ])
+    }
+}
+
+pub fn not_found_json(query: &str, suggestions: &[String], stage_only: bool) -> Json {
+    Json::Obj(vec![
+        ("found", Json::Bool(false)),
+        ("query", Json::str(query)),
+        ("suggestions", Json::Arr(suggestions.iter().map(Json::str).collect())),
+        ("stage_only", Json::Bool(stage_only)),
+    ])
+}

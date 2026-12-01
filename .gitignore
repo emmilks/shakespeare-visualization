@@ -1,0 +1,9 @@
+/target/
+/data/raw/
+/data/debug/
+/web/node_modules/
+/web/dist/
+/web/public/corpus.bin
+/web/src/wasm/
+/web/test-results/
+/web/playwright-report/

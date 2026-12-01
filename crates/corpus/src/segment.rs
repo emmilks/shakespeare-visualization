@@ -1,0 +1,1226 @@
+//! Splits the Gutenberg text into works, then (for plays) acts, scenes,
+//! speakers and stage directions.
+//!
+//! The output is a flat list of [`Chunk`]s: pieces of a source line that share
+//! the same work / act / scene / speaker / [`Kind`]. A line can produce several
+//! chunks, e.g. `O brawling love! [_Aside._] ’Tis self-love` gives Text,
+//! Direction, Text.
+//!
+//! Two editions of eBook #100 are supported:
+//!
+//! **Modern Gutenberg edition** (gutenberg.org today):
+//! ```text
+//! *** START OF THE PROJECT GUTENBERG EBOOK ... ***
+//! Contents                      <- book table of contents, one title per line
+//! THE SONNETS                   <- each work starts with its title
+//! ACT I / SCENE I. Rousillon.   <- headings
+//!  Enter Bertram, ...           <- stage direction (indented one space)
+//! COUNTESS.                     <- speaker on its own line, speech below
+//!  [_Exit._]                    <- bracketed direction
+//! ```
+//!
+//! **1994 World Library edition** (Etext #100, e.g. the MIT OpenCourseWare copy):
+//! ```text
+//! <<THIS ELECTRONIC VERSION ... >>   <- copyright notice, repeated throughout
+//! 1603                               <- year, title, byline start each work
+//! ALLS WELL THAT ENDS WELL
+//! by William Shakespeare
+//! ACT I. SCENE 1.                    <- heading, location on the next line
+//! Rousillon. The COUNT'S palace
+//!   COUNTESS. In delivering my son   <- speaker and speech on one line
+//!     but I must attend his Majesty  <- continuation, indented further
+//!                        Enter PAROLLES          <- deeply indented direction
+//!   LAFEU. Farewell.            Exit             <- right-aligned direction
+//! ```
+//! Some plays in this edition abbreviate speakers in mixed case (`Ham.`,
+//! `Laer.`, `1. Watch.`), and indentation differs between plays, so each play's
+//! layout is detected before it is segmented (see [`Layout`]).
+
+use std::collections::HashMap;
+
+use crate::normalize::{norm_title, parse_number};
+use crate::works::{self, Genre, WorkKind};
+
+/// What a piece of text is. Only `Text` is counted by default; the UI toggle
+/// adds `Speaker` and `Direction`. Headings and front matter are never counted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum Kind {
+    /// Spoken lines in plays, and the poems.
+    Text = 0,
+    /// A speaker prefix such as `HAMLET.`
+    Speaker = 1,
+    /// Stage directions: `Enter …`, `Exeunt`, `[_Aside._]`
+    Direction = 2,
+    /// Titles, act/scene headings and locations, sonnet numbers, bylines,
+    /// dedications in capitals.
+    Heading = 3,
+    /// A play's own contents list and Dramatis Personæ.
+    FrontMatter = 4,
+}
+
+impl Kind {
+    pub fn code(self) -> &'static str {
+        match self {
+            Kind::Text => "T",
+            Kind::Speaker => "S",
+            Kind::Direction => "D",
+            Kind::Heading => "H",
+            Kind::FrontMatter => "FM",
+        }
+    }
+
+    /// Whether tokens of this kind count toward statistics.
+    pub fn counted(self, include_stage: bool) -> bool {
+        match self {
+            Kind::Text => true,
+            Kind::Speaker | Kind::Direction => include_stage,
+            Kind::Heading | Kind::FrontMatter => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edition {
+    /// Current gutenberg.org text with `*** START OF` markers.
+    Modern,
+    /// 1994 World Library text with `<<THIS ELECTRONIC VERSION…>>` notices.
+    WorldLibrary1994,
+    Unknown,
+}
+
+impl Edition {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Edition::Modern => "modern Gutenberg edition",
+            Edition::WorldLibrary1994 => "1994 World Library edition (Etext #100)",
+            Edition::Unknown => "unknown edition",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Work {
+    pub id: u16,
+    /// Title as it appears in the text.
+    pub title: String,
+    /// Short display title from the metadata table (falls back to `title`).
+    pub short: String,
+    pub genre: Genre,
+    pub year: Option<u16>,
+    pub kind: WorkKind,
+    /// Line index (into [`Segmented::lines`]) where the work starts.
+    pub first_line: u32,
+    /// Line index where the counted body starts (after front matter).
+    pub body_line: u32,
+    /// One past the last line of the work.
+    pub end_line: u32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Speaker {
+    pub work: u16,
+    pub name: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Chunk {
+    pub work: u16,
+    /// Act number; 0 = prologue / induction / not in an act. Unused for poems.
+    pub act: u8,
+    /// Scene number in plays; sonnet or section number in poems; 0 = none.
+    pub scene: u8,
+    /// Index into [`Segmented::speakers`]. Always `None` for directions.
+    pub speaker: Option<u32>,
+    pub kind: Kind,
+    /// Line index into [`Segmented::lines`].
+    pub line: u32,
+    /// Byte offset of `text` within its line, so matches can be highlighted in context.
+    pub start: u32,
+    pub text: String,
+}
+
+/// Things worth a human look in the debug dump.
+#[derive(Clone, Debug, Default)]
+pub struct Review {
+    /// Indented lines at the start of a paragraph that were classified as Text.
+    pub indented_text_starts: Vec<(u16, u32)>,
+    /// Text lines in a play body with no speaker.
+    pub unattributed_text: Vec<(u16, u32)>,
+    /// Detected layout per play: (work, description).
+    pub layouts: Vec<(u16, String)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Segmented {
+    pub edition: Edition,
+    /// Source lines between the Gutenberg START/END markers. Copyright notice
+    /// blocks are blanked out (kept as empty lines so line numbers still match).
+    pub lines: Vec<String>,
+    /// Line number in the original file of `lines[0]` (0-based).
+    pub line_offset: u32,
+    pub works: Vec<Work>,
+    pub speakers: Vec<Speaker>,
+    pub chunks: Vec<Chunk>,
+    pub warnings: Vec<String>,
+    pub review: Review,
+}
+
+pub fn segment(raw: &str) -> Segmented {
+    let mut warnings = Vec::new();
+    let raw = raw.trim_start_matches('\u{feff}');
+    let edition = if raw.contains("*** START OF") {
+        Edition::Modern
+    } else if raw.contains("<<THIS ELECTRONIC VERSION") {
+        Edition::WorldLibrary1994
+    } else {
+        Edition::Unknown
+    };
+    let (body, line_offset) = strip_boilerplate(raw, edition, &mut warnings);
+    let mut lines: Vec<String> = body.lines().map(|l| l.trim_end().to_string()).collect();
+    blank_out_notices(&mut lines);
+
+    let mut out = Segmented {
+        edition,
+        lines,
+        line_offset,
+        works: Vec::new(),
+        speakers: Vec::new(),
+        chunks: Vec::new(),
+        warnings,
+        review: Review::default(),
+    };
+
+    let starts = locate_works(&out.lines, &mut out.warnings);
+    let mut speaker_ids: HashMap<(u16, String), u32> = HashMap::new();
+
+    for (idx, ws) in starts.iter().enumerate() {
+        let end = starts.get(idx + 1).map_or(out.lines.len(), |s| s.first_line);
+        let id = out.works.len() as u16;
+        let meta = works::lookup(&norm_title(&ws.title));
+        if meta.is_none() {
+            out.warnings.push(format!(
+                "No metadata for work \"{}\" (line {}); genre and year unknown. Add keys to works.rs.",
+                ws.title,
+                ws.title_line + 1
+            ));
+        }
+        let kind = meta.map(|m| m.kind).unwrap_or_else(|| {
+            if out.lines[ws.title_line..end].iter().any(|l| is_act_heading(l)) {
+                WorkKind::Play
+            } else {
+                WorkKind::Poem
+            }
+        });
+        let mut work = Work {
+            id,
+            title: ws.title.clone(),
+            short: meta.map_or_else(|| ws.title.clone(), |m| m.short.to_string()),
+            genre: meta.map_or(Genre::Unknown, |m| m.genre),
+            year: meta.map(|m| m.year),
+            kind,
+            first_line: ws.first_line as u32,
+            body_line: ws.title_line as u32 + 1,
+            end_line: end as u32,
+        };
+
+        let mut ctx = Ctx {
+            lines: &out.lines,
+            work: id,
+            chunks: &mut out.chunks,
+            speakers: &mut out.speakers,
+            speaker_ids: &mut speaker_ids,
+            warnings: &mut out.warnings,
+            review: &mut out.review,
+        };
+        // Year line (1994 edition) and title are headings.
+        for i in ws.first_line..=ws.title_line {
+            let t = out.lines[i].trim();
+            if !t.is_empty() {
+                ctx.push(0, 0, None, Kind::Heading, i, t);
+            }
+        }
+        let after_title = ws.title_line + 1;
+        match kind {
+            WorkKind::Play => {
+                let body_start = find_play_body(&out.lines, after_title, end, &ws.title, ctx.warnings);
+                work.body_line = body_start as u32;
+                for i in after_title..body_start {
+                    let t = out.lines[i].trim();
+                    if is_byline(t) {
+                        ctx.push(0, 0, None, Kind::Heading, i, t);
+                    } else if !t.is_empty() {
+                        ctx.push(0, 0, None, Kind::FrontMatter, i, t);
+                    }
+                }
+                let layout = Layout::detect(&out.lines[body_start..end]);
+                ctx.review.layouts.push((id, layout.describe()));
+                segment_play(&mut ctx, &layout, body_start, end);
+            }
+            WorkKind::Sonnets | WorkKind::Poem => segment_poem(&mut ctx, after_title, end),
+        }
+        out.works.push(work);
+    }
+
+    if out.works.is_empty() {
+        out.warnings.push("No works found. Is this the Gutenberg eBook #100 text?".into());
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Boilerplate and work boundaries
+// ---------------------------------------------------------------------------
+
+/// Returns the text to segment and the number of lines skipped before it.
+fn strip_boilerplate<'a>(raw: &'a str, edition: Edition, warnings: &mut Vec<String>) -> (&'a str, u32) {
+    let start = match raw.find("*** START OF") {
+        Some(i) => raw[i..].find('\n').map_or(raw.len(), |nl| i + nl + 1),
+        None => 0,
+    };
+    let end_markers = ["*** END OF", "End of this Etext", "End of the Project Gutenberg", "End of Project Gutenberg"];
+    let end = end_markers
+        .iter()
+        .filter_map(|m| raw[start..].find(m))
+        .min()
+        .map_or(raw.len(), |i| start + i);
+    if edition == Edition::Unknown {
+        warnings.push(
+            "Neither Gutenberg START/END markers nor 1994 copyright notices found; reading the whole file.".into(),
+        );
+    }
+    let offset = raw[..start].matches('\n').count() as u32;
+    (&raw[start..end], offset)
+}
+
+/// The 1994 edition repeats a copyright notice `<<THIS ELECTRONIC VERSION … >>`
+/// between works and inside plays. Blank it out so it is never counted.
+fn blank_out_notices(lines: &mut [String]) {
+    let mut in_notice = false;
+    for line in lines.iter_mut() {
+        if line.trim_start().starts_with("<<THIS ELECTRONIC VERSION") {
+            in_notice = true;
+        }
+        if in_notice {
+            let closes = line.contains(">>");
+            line.clear();
+            if closes {
+                in_notice = false;
+            }
+        }
+    }
+}
+
+fn is_byline(t: &str) -> bool {
+    t.eq_ignore_ascii_case("by William Shakespeare")
+}
+
+fn is_year_line(t: &str) -> bool {
+    t.len() == 4 && t.chars().all(|c| c.is_ascii_digit()) && (t.starts_with("15") || t.starts_with("16"))
+}
+
+#[derive(Debug)]
+struct WorkStart {
+    /// First line of the work (the year line in the 1994 edition).
+    first_line: usize,
+    title_line: usize,
+    title: String,
+}
+
+fn locate_works(lines: &[String], warnings: &mut Vec<String>) -> Vec<WorkStart> {
+    // Modern edition: titles from the book's table of contents.
+    if let Some((titles, body_from)) = read_book_contents(lines) {
+        let mut starts = Vec::new();
+        let mut from = body_from;
+        for title in titles {
+            let want = norm_title(&title);
+            match (from..lines.len()).find(|&i| preceded_by_blanks(lines, i, 1) && norm_title(&lines[i]) == want) {
+                Some(i) => {
+                    starts.push(WorkStart { first_line: i, title_line: i, title: lines[i].trim().to_string() });
+                    from = i + 1;
+                }
+                None => warnings.push(format!(
+                    "Title \"{title}\" is in the table of contents but was not found in the body."
+                )),
+            }
+        }
+        if !starts.is_empty() {
+            return starts;
+        }
+    }
+
+    // 1994 edition: "YEAR / TITLE / by William Shakespeare".
+    let by_byline = locate_by_byline(lines);
+    if !by_byline.is_empty() {
+        return by_byline;
+    }
+
+    // Last resort: capitalized lines, preceded by blank lines, that match the metadata table.
+    warnings.push("No table of contents or bylines found; locating works by their titles.".into());
+    let mut used = Vec::new();
+    let mut starts = Vec::new();
+    for i in 0..lines.len() {
+        let t = lines[i].trim();
+        if t.is_empty() || t.ends_with('.') || t.chars().any(char::is_lowercase) || !preceded_by_blanks(lines, i, 2) {
+            continue;
+        }
+        if let Some(meta) = works::lookup(&norm_title(t)) {
+            if !used.contains(&meta.short) {
+                used.push(meta.short);
+                starts.push(WorkStart { first_line: i, title_line: i, title: t.to_string() });
+            }
+        }
+    }
+    starts
+}
+
+/// Finds works whose title line is followed by "by William Shakespeare". Only
+/// titles that match the metadata table count, which skips the book's own title.
+fn locate_by_byline(lines: &[String]) -> Vec<WorkStart> {
+    let prev_nonblank = |mut i: usize| -> Option<usize> {
+        while i > 0 {
+            i -= 1;
+            if !lines[i].trim().is_empty() {
+                return Some(i);
+            }
+        }
+        None
+    };
+    let mut starts = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if !is_byline(line.trim()) {
+            continue;
+        }
+        let Some(title_line) = prev_nonblank(i) else { continue };
+        let title = lines[title_line].trim();
+        if works::lookup(&norm_title(title)).is_none() {
+            continue;
+        }
+        let first_line = match prev_nonblank(title_line) {
+            Some(y) if is_year_line(lines[y].trim()) => y,
+            _ => title_line,
+        };
+        starts.push(WorkStart { first_line, title_line, title: title.to_string() });
+    }
+    starts
+}
+
+/// A title line is non-blank and preceded by at least `n` blank lines (or the start of text).
+fn preceded_by_blanks(lines: &[String], i: usize, n: usize) -> bool {
+    !lines[i].trim().is_empty() && (1..=n).all(|k| i < k || lines[i - k].trim().is_empty())
+}
+
+/// Reads the titles listed under the first "Contents" line. The list ends where
+/// the first title appears again (that is where the first work begins).
+fn read_book_contents(lines: &[String]) -> Option<(Vec<String>, usize)> {
+    let contents = lines.iter().position(|l| l.trim().eq_ignore_ascii_case("contents"))?;
+    let mut titles: Vec<String> = Vec::new();
+    for (i, line) in lines.iter().enumerate().skip(contents + 1) {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if let Some(first) = titles.first() {
+            if norm_title(t) == norm_title(first) {
+                return Some((titles, i));
+            }
+        }
+        titles.push(t.to_string());
+        if titles.len() > 80 {
+            return None;
+        }
+    }
+    None
+}
+
+/// The counted body of a play starts at the first act/prologue/induction
+/// heading after the Dramatis Personæ. Without a Dramatis Personæ, it starts at
+/// the last "ACT I" heading (the first one is usually in the play's contents).
+fn find_play_body(lines: &[String], from: usize, end: usize, title: &str, warnings: &mut Vec<String>) -> usize {
+    let dramatis = (from..end).find(|&i| {
+        let l = lines[i].to_lowercase();
+        l.contains("dramatis person") || l.contains("persons represented")
+    });
+    if let Some(dp) = dramatis {
+        if let Some(i) = (dp + 1..end).find(|&i| is_body_opening_heading(&lines[i])) {
+            return i;
+        }
+    }
+    let last_act_one = (from..end).rev().find(|&i| matches!(parse_heading(&lines[i]), Some(Heading::Act(1, _))));
+    if let Some(i) = last_act_one {
+        warnings.push(format!(
+            "\"{title}\": no Dramatis Personæ found; body starts at ACT I (line {}). Any prologue before it is treated as front matter.",
+            i + 1
+        ));
+        return i;
+    }
+    warnings.push(format!(
+        "\"{title}\": could not find where the play text starts; counting everything after the title."
+    ));
+    from
+}
+
+// ---------------------------------------------------------------------------
+// Headings
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Heading {
+    Act(u8, Option<u8>),
+    Scene(u8),
+    /// Prologue or induction, optionally with a scene number (`INDUCTION. SCENE I.`).
+    Opening(Option<u8>),
+    Epilogue,
+    End,
+}
+
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+fn parse_heading(line: &str) -> Option<Heading> {
+    let centered = indent_of(line) >= 10;
+    // Typo-tolerant: the 1994 edition has "ACT Il." with a lowercase L for II.
+    let fixed: String = line
+        .trim()
+        .split_whitespace()
+        .map(|w| if w.len() <= 5 && w.contains('l') && w.chars().all(|c| "IVXl.".contains(c)) { w.replace('l', "I") } else { w.to_string() })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let up = fixed.to_uppercase();
+    let words: Vec<&str> = up.split_whitespace().collect();
+    let first = words.first()?.trim_end_matches('.');
+    let num = |w: &str| parse_number(w.trim_end_matches(['.', ',', ':'])).and_then(|n| u8::try_from(n).ok());
+    let scene_after = |from: usize| {
+        words[from..]
+            .iter()
+            .position(|w| w.trim_end_matches('.') == "SCENE")
+            .and_then(|p| words.get(from + p + 1))
+            .and_then(|w| num(w))
+    };
+
+    if first == "ACT" && words.len() >= 2 {
+        if let Some(act) = num(words[1]) {
+            return Some(Heading::Act(act, scene_after(2)));
+        }
+    }
+    if first == "SCENE" && words.len() >= 2 {
+        if let Some(scene) = num(words[1]) {
+            return Some(Heading::Scene(scene));
+        }
+    }
+    if (first == "INDUCTION" || first == "PROLOGUE") && words.len() >= 3 {
+        if let Some(scene) = scene_after(1) {
+            return Some(Heading::Opening(Some(scene)));
+        }
+    }
+    // A bare word is a heading. With a period it is usually a speaker
+    // ("PROLOGUE. Gentles, perchance…"), unless the line is centered.
+    let mut bare = up.trim();
+    if centered {
+        bare = bare.trim_end_matches('.');
+    }
+    let bare = bare.strip_prefix("THE ").unwrap_or(bare);
+    match bare {
+        "PROLOGUE" | "INDUCTION" => Some(Heading::Opening(None)),
+        "EPILOGUE" => Some(Heading::Epilogue),
+        "END" | "FINIS" | "FINIS." | "END." => Some(Heading::End),
+        _ => None,
+    }
+}
+
+fn is_act_heading(line: &str) -> bool {
+    matches!(parse_heading(line), Some(Heading::Act(..)))
+}
+
+fn is_body_opening_heading(line: &str) -> bool {
+    matches!(parse_heading(line), Some(Heading::Act(..) | Heading::Opening(_)))
+}
+
+// ---------------------------------------------------------------------------
+// Speakers
+// ---------------------------------------------------------------------------
+
+/// Splits `NAME. rest` or `NAME.` into the name and the rest, if the prefix is
+/// shaped like a speaker name: 1–4 words, each starting with a capital letter
+/// or a digit (`1. Watch.`), no sentence punctuation. Says nothing about case.
+fn split_name_prefix(t: &str) -> Option<(&str, &str)> {
+    let t = t.trim();
+    // Whole line is a name: "HAMLET.", "MRS. PAGE.", "1. Watch." An inner ". " is
+    // only allowed after a number or a title, so "COBWEB. Ready." is a speech.
+    if let Some(name) = t.strip_suffix('.') {
+        let inner_ok = match name.find(". ") {
+            None => true,
+            Some(d) => {
+                let before = &name[..d];
+                before.chars().all(|c| c.is_ascii_digit())
+                    || matches!(before.to_uppercase().as_str(), "MRS" | "MR" | "ST" | "DR" | "M")
+            }
+        };
+        if inner_ok && valid_name(name) {
+            return Some((name.trim(), ""));
+        }
+    }
+    let mut search_from = 0;
+    // "1. Watch. text": a leading number belongs to the name.
+    if let Some(dot) = t.find(". ") {
+        if t[..dot].chars().all(|c| c.is_ascii_digit()) && dot > 0 {
+            search_from = dot + 2;
+        }
+    }
+    let d = t[search_from..].find(". ")?;
+    let (name, rest) = (&t[..search_from + d], t[search_from + d + 2..].trim());
+    valid_name(name).then_some((name.trim(), rest))
+}
+
+fn valid_name(name: &str) -> bool {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 32 {
+        return false;
+    }
+    let words: Vec<&str> = name.split_whitespace().collect();
+    if words.is_empty() || words.len() > 4 {
+        return false;
+    }
+    let word_ok = |w: &str| {
+        w.starts_with(|c: char| c.is_uppercase() || c.is_ascii_digit())
+            && w.chars().all(|c| c.is_alphanumeric() || matches!(c, '\'' | '’' | '-' | '&' | '.' | ','))
+    };
+    if !words.iter().all(|w| word_ok(w)) {
+        return false;
+    }
+    // At least one word of two or more letters: rejects "O, O, O, O" and "I".
+    if !name.split(|c: char| !c.is_alphabetic()).any(|w| w.chars().count() >= 2) {
+        return false;
+    }
+    let first = words[0].trim_end_matches([',', '.']).to_lowercase();
+    !(matches!(first.as_str(), "act" | "scene" | "contents" | "finis")
+        || STRONG_DIRECTIONS.contains(&first.as_str())
+        || name.eq_ignore_ascii_case("THE END"))
+}
+
+/// The name starts with a capitalized word of 2+ letters (`PRINCE OF Morocco`),
+/// so it is treated like an all-caps name and normalized to uppercase.
+fn caps_led(name: &str) -> bool {
+    name.split_whitespace().next().is_some_and(|w| {
+        let letters: Vec<char> = w.chars().filter(|c| c.is_alphabetic()).collect();
+        letters.len() >= 2 && letters.iter().all(|c| c.is_uppercase())
+    })
+}
+
+/// A line in capitals with at least one real word: song titles, repeated titles.
+fn is_caps_line(t: &str) -> bool {
+    !t.chars().any(char::is_lowercase) && t.split(|c: char| !c.is_alphabetic()).any(|w| w.chars().count() >= 2)
+}
+
+fn contains_strong_direction(t: &str) -> bool {
+    t.split_whitespace().any(|w| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '-').to_lowercase();
+        STRONG_DIRECTIONS.contains(&w.as_str())
+    })
+}
+
+/// Words typical of stage directions (not of songs or letters).
+/// Words that are common in speech or songs (music, within, above, comes…) are
+/// deliberately left out.
+const DIRECTION_VOCAB: &[&str] = &[
+    "enters", "enter", "exit", "exeunt", "re-enter", "sits", "riseth", "passes", "pass", "appears",
+    "descends", "ascends", "kneels", "flourish", "alarum", "alarums", "trumpet", "trumpets",
+    "drum", "drums", "horns", "aside", "parley", "marcheth", "attending", "attended", "discovered",
+    "unseen", "throws", "vanishes", "beaten", "retires", "manet", "dumb", "curtains", "leap",
+    "leaps", "converse",
+];
+
+/// For a line set apart from the speech indent: is it a direction rather than a song or letter?
+fn looks_like_direction(t: &str) -> bool {
+    t.split_whitespace().any(|w| {
+        let core = w.trim_matches(|c: char| !c.is_alphabetic() && c != '-' && c != '\'');
+        let core = core.trim_end_matches("'s").trim_end_matches('\'');
+        let letters: Vec<char> = core.chars().filter(|c| c.is_alphabetic()).collect();
+        let caps_name = letters.len() >= 2 && letters.iter().all(|c| c.is_uppercase());
+        caps_name || DIRECTION_VOCAB.contains(&core.to_lowercase().as_str())
+    })
+}
+
+fn clean_name(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ").replace('’', "'")
+}
+
+// ---------------------------------------------------------------------------
+// Stage directions
+// ---------------------------------------------------------------------------
+
+/// First words that always start a stage direction.
+const STRONG_DIRECTIONS: &[&str] = &[
+    "enter", "re-enter", "reenter", "exit", "exeunt", "manet", "manent", "flourish", "sennet",
+    "tucket", "hautboys", "alarum", "alarums", "excursions",
+];
+
+/// First words that start a direction when the line is set apart from speech.
+const WEAK_DIRECTIONS: &[&str] = &[
+    "music", "thunder", "lightning", "drum", "drums", "trumpet", "trumpets", "sound", "sounds",
+    "retreat", "shout", "shouts", "noise", "storm", "dies", "sings", "song", "kneels", "they",
+    "cornets", "dance", "knocking", "knock", "knocks", "bell", "horns", "within", "alarm",
+    "alarms", "march", "loud", "solemn", "aside",
+];
+
+/// Action verbs that, after a wide gap at the end of a spoken line, mark a
+/// right-aligned direction (1994 edition: `Farewell.          Exit`).
+const ACTION_WORDS: &[&str] = &[
+    "dies", "die", "kneels", "kneel", "kisses", "kiss", "gives", "give", "giving", "strikes",
+    "strike", "stabs", "stab", "sings", "reads", "draws", "drinks", "sleeps", "wakes", "falls",
+    "rises", "weeps", "embraces", "fight", "fights", "wrestle", "play", "plays", "sits", "sit",
+    "stands", "kills", "retires", "offers", "takes", "throws", "beats", "points", "whispers",
+    "writes", "aside", "kisses", "beckons", "bows", "faints", "swoons", "descends", "ascends",
+];
+
+/// Words that start a right-aligned direction only after a very wide gap
+/// (`All may be well.                    He kneels.`).
+const PRONOUN_STARTS: &[&str] = &["he", "she", "they", "the", "a", "both", "all", "here", "it"];
+
+fn first_word_lower(t: &str) -> String {
+    t.split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches(|c: char| !c.is_alphanumeric() && c != '-')
+        .to_lowercase()
+}
+
+/// If `text` ends with a right-aligned direction after a gap of spaces, returns
+/// the byte offset where the direction starts.
+fn trailing_direction(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut i = bytes.len();
+    // Scan gaps from the right; the last gap of 3+ spaces after text decides.
+    while i > 0 {
+        i -= 1;
+        if bytes[i] != b' ' {
+            continue;
+        }
+        let gap_end = i + 1;
+        let mut gap_start = i;
+        while gap_start > 0 && bytes[gap_start - 1] == b' ' {
+            gap_start -= 1;
+        }
+        let gap = gap_end - gap_start;
+        if gap >= 3 && gap_start > 0 && gap_end < bytes.len() {
+            let tail = &text[gap_end..];
+            let fw = first_word_lower(tail);
+            let keyword = STRONG_DIRECTIONS.contains(&fw.as_str())
+                || WEAK_DIRECTIONS.contains(&fw.as_str())
+                || ACTION_WORDS.contains(&fw.as_str());
+            let pronoun = PRONOUN_STARTS.contains(&fw.as_str()) && gap >= 6;
+            return (keyword || pronoun).then_some(gap_end);
+        }
+        i = gap_start;
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+// Per-play layout
+// ---------------------------------------------------------------------------
+
+/// How a play lays out speeches, learned from its own lines.
+#[derive(Debug)]
+pub struct Layout {
+    /// Indentation of speaker lines (`  HAMLET. …` → 2).
+    speaker_indent: usize,
+    /// Indentation of speech that continues on following lines.
+    cont_indent: usize,
+    /// Speaker lines are indented less than continuation lines (1994 edition),
+    /// so indentation tells speech from directions and speaker lines apart.
+    hanging: bool,
+    /// Mixed-case speaker abbreviations (`Ham`, `Laer`, `1. Watch`) that occur
+    /// at least twice at the speaker indent.
+    mixed_names: Vec<String>,
+}
+
+impl Layout {
+    fn detect(lines: &[String]) -> Layout {
+        let mut speaker_indents: HashMap<usize, usize> = HashMap::new();
+        let mut other_indents: HashMap<usize, usize> = HashMap::new();
+        for line in lines {
+            let t = line.trim();
+            if t.is_empty() {
+                continue;
+            }
+            let ind = indent_of(line);
+            // Speaker candidates: capitalized names, or any "Name. speech" (abbreviations
+            // such as "Ham. …") near the left margin.
+            match split_name_prefix(t) {
+                Some((name, rest)) if ind <= 3 && (caps_led(name) || !rest.is_empty()) => {
+                    *speaker_indents.entry(ind).or_default() += 1
+                }
+                _ if ind <= 6 => *other_indents.entry(ind).or_default() += 1,
+                _ => {}
+            }
+        }
+        let mode = |m: &HashMap<usize, usize>| m.iter().max_by_key(|(&k, &v)| (v, usize::MAX - k)).map(|(&k, _)| k);
+        let speaker_indent = mode(&speaker_indents).unwrap_or(0);
+        let cont_indent = mode(&other_indents).unwrap_or(speaker_indent);
+        let hanging = cont_indent > speaker_indent;
+
+        let mut mixed: HashMap<String, usize> = HashMap::new();
+        if hanging {
+            for line in lines {
+                if indent_of(line) != speaker_indent {
+                    continue;
+                }
+                if let Some((name, rest)) = split_name_prefix(line.trim()) {
+                    if !caps_led(name) && !rest.is_empty() {
+                        *mixed.entry(clean_name(name)).or_default() += 1;
+                    }
+                }
+            }
+        }
+        let mut mixed_names: Vec<String> = mixed.into_iter().filter(|(_, n)| *n >= 2).map(|(k, _)| k).collect();
+        mixed_names.sort();
+        Layout { speaker_indent, cont_indent, hanging, mixed_names }
+    }
+
+    fn describe(&self) -> String {
+        format!(
+            "speaker indent {}, continuation indent {}{}{}",
+            self.speaker_indent,
+            self.cont_indent,
+            if self.hanging { ", hanging" } else { "" },
+            if self.mixed_names.is_empty() {
+                String::new()
+            } else {
+                format!(", {} abbreviated speaker names", self.mixed_names.len())
+            }
+        )
+    }
+
+    /// Speaker name and the rest of the line, if this line starts a speech.
+    fn speaker<'t>(&self, line: &'t str) -> Option<(String, &'t str)> {
+        let ind = indent_of(line);
+        // In a hanging layout only lines at the speaker indent (±1) can start a speech.
+        if self.hanging && ind.abs_diff(self.speaker_indent) > 1 {
+            return None;
+        }
+        let (name, rest) = split_name_prefix(line)?;
+        if caps_led(name) {
+            // Without indentation to go by, "NAME. rest" needs real speech after the name.
+            let shouty_rest = !rest.is_empty() && !rest.chars().any(char::is_lowercase) && !rest.starts_with('[');
+            if shouty_rest && !self.hanging {
+                return None;
+            }
+            return Some((clean_name(name).to_uppercase(), rest));
+        }
+        let name = clean_name(name);
+        (self.hanging && ind == self.speaker_indent && !rest.is_empty() && self.mixed_names.contains(&name))
+            .then_some((name, rest))
+    }
+
+    /// Indentation used by speech lines (speaker lines or continuation). In a
+    /// hanging layout indentation drifts within a play (Henry V switches to 1/3),
+    /// so anything from 1 to one past the continuation indent counts.
+    fn is_speech_indent(&self, ind: usize) -> bool {
+        if self.hanging {
+            ind == self.speaker_indent || (1..=self.cont_indent + 1).contains(&ind)
+        } else {
+            ind == self.cont_indent || ind == self.speaker_indent
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Per-work segmentation
+// ---------------------------------------------------------------------------
+
+struct Ctx<'a> {
+    lines: &'a [String],
+    work: u16,
+    chunks: &'a mut Vec<Chunk>,
+    speakers: &'a mut Vec<Speaker>,
+    speaker_ids: &'a mut HashMap<(u16, String), u32>,
+    warnings: &'a mut Vec<String>,
+    review: &'a mut Review,
+}
+
+impl Ctx<'_> {
+    fn push(&mut self, act: u8, scene: u8, speaker: Option<u32>, kind: Kind, line: usize, text: &str) {
+        let text = text.trim();
+        // Directions belong to no speaker, so speaker stats only see spoken words.
+        let speaker = if kind == Kind::Direction { None } else { speaker };
+        if text.chars().any(char::is_alphanumeric) {
+            let start = offset_in(&self.lines[line], text);
+            self.chunks.push(Chunk {
+                work: self.work,
+                act,
+                scene,
+                speaker,
+                kind,
+                line: line as u32,
+                start,
+                text: text.to_string(),
+            });
+        }
+    }
+
+    fn speaker_id(&mut self, name: String) -> u32 {
+        let next = self.speakers.len() as u32;
+        let key = (self.work, name);
+        if let Some(&id) = self.speaker_ids.get(&key) {
+            return id;
+        }
+        self.speakers.push(Speaker { work: self.work, name: key.1.clone() });
+        self.speaker_ids.insert(key, next);
+        next
+    }
+}
+
+/// Byte offset of `part` inside `line`. Every chunk is a slice of its line, so
+/// pointer arithmetic is exact; `find` is a fallback that should never be needed.
+fn offset_in(line: &str, part: &str) -> u32 {
+    let base = line.as_ptr() as usize;
+    let p = part.as_ptr() as usize;
+    if p >= base && p + part.len() <= base + line.len() {
+        (p - base) as u32
+    } else {
+        line.find(part).unwrap_or(0) as u32
+    }
+}
+
+struct PlayState {
+    act: u8,
+    scene: u8,
+    speaker: Option<u32>,
+    /// Start of a paragraph (previous line blank).
+    para_start: bool,
+    /// The previous line was an act/scene heading (next line may be its location).
+    after_heading: bool,
+    /// Inside a stage direction that spans lines, and its first line's indent.
+    in_direction: Option<usize>,
+    /// Inside a `[ ... ]` that has not closed yet: indent of its first line and
+    /// how many lines it has run.
+    in_bracket: Option<usize>,
+    bracket_lines: u8,
+    /// After a PROLOGUE / EPILOGUE heading: who speaks if no speaker is named.
+    role: Option<&'static str>,
+}
+
+fn segment_play(ctx: &mut Ctx, layout: &Layout, from: usize, end: usize) {
+    let mut st = PlayState {
+        act: 0,
+        scene: 0,
+        speaker: None,
+        para_start: true,
+        after_heading: false,
+        in_direction: None,
+        in_bracket: None,
+        bracket_lines: 0,
+        role: None,
+    };
+
+    let lines = ctx.lines;
+    for i in from..end {
+        let raw = &lines[i];
+        let t = raw.trim();
+        if t.is_empty() {
+            st.para_start = true;
+            // In the 1994 edition the location may follow the heading after a blank line.
+            st.after_heading &= layout.hanging;
+            st.in_direction = None;
+            st.in_bracket = None;
+            continue;
+        }
+        let para_start = std::mem::replace(&mut st.para_start, false);
+        let after_heading = std::mem::replace(&mut st.after_heading, false);
+        let ind = indent_of(raw);
+        let fw = first_word_lower(t);
+        let speaker = layout.speaker(raw);
+
+        // An open bracket ends when speech clearly resumes.
+        if let Some(bracket_indent) = st.in_bracket {
+            let speech_resumes = speaker.is_some()
+                || (ind == layout.cont_indent && (layout.hanging || bracket_indent != layout.cont_indent));
+            if speech_resumes {
+                st.in_bracket = None;
+            }
+        }
+
+        if st.in_bracket.is_none() {
+            if let Some(h) = parse_heading(raw) {
+                match h {
+                    Heading::Act(a, s) => {
+                        st.act = a;
+                        st.scene = s.unwrap_or(0);
+                    }
+                    Heading::Scene(s) => st.scene = s,
+                    Heading::Opening(s) => {
+                        st.act = 0;
+                        st.scene = s.unwrap_or(0);
+                    }
+                    Heading::Epilogue => st.scene = 0,
+                    Heading::End => {}
+                }
+                st.speaker = None;
+                st.in_direction = None;
+                st.after_heading = matches!(h, Heading::Act(..) | Heading::Scene(_) | Heading::Opening(Some(_)));
+                let up = t.to_uppercase();
+                st.role = if up.contains("PROLOGUE") {
+                    Some("PROLOGUE")
+                } else if up.contains("EPILOGUE") {
+                    Some("EPILOGUE")
+                } else {
+                    None
+                };
+                ctx.push(st.act, st.scene, None, Kind::Heading, i, t);
+                continue;
+            }
+
+            // A scene's location on the line right after its heading (1994 edition).
+            let not_a_speech = match speaker {
+                None => true,
+                Some(_) => layout.hanging && ind != layout.speaker_indent,
+            };
+            let short = t.split_whitespace().count() <= 12;
+            let at_speech = layout.hanging && ind == layout.cont_indent;
+            if after_heading && not_a_speech && short && !at_speech && !t.starts_with('[') && !contains_strong_direction(t) {
+                ctx.push(st.act, st.scene, None, Kind::Heading, i, t);
+                continue;
+            }
+
+            if let Some((name, rest)) = speaker {
+                let id = ctx.speaker_id(name);
+                st.speaker = Some(id);
+                st.role = None;
+                st.in_direction = None;
+                let name_part = &t[..t.len() - rest.len()];
+                ctx.push(st.act, st.scene, Some(id), Kind::Speaker, i, name_part.trim_end_matches(['.', ' ']));
+                if !rest.is_empty() {
+                    push_speech_at(ctx, &mut st, i, ind, rest);
+                }
+                continue;
+            }
+        }
+
+        // Continuation of a multi-line direction.
+        if let Some(dir_indent) = st.in_direction {
+            let speech_resumes = layout.hanging && ind != dir_indent && layout.is_speech_indent(ind);
+            let drifted = layout.hanging && ind.abs_diff(dir_indent) > 8;
+            if !speech_resumes && !drifted {
+                push_with_brackets(ctx, &mut st, i, ind, t, Kind::Direction);
+                continue;
+            }
+            st.in_direction = None;
+        }
+
+        if st.in_bracket.is_none() {
+            let strong = STRONG_DIRECTIONS.contains(&fw.as_str());
+            let weak = WEAK_DIRECTIONS.contains(&fw.as_str()) || ACTION_WORDS.contains(&fw.as_str());
+            let set_apart = !layout.is_speech_indent(ind);
+            let off_speech = layout.hanging && set_apart;
+            // Judge the line without a right-aligned "Exeunt" at its end.
+            let head = trailing_direction(t).map_or(t, |at| &t[..at]);
+            // Song titles and repeated titles in capitals.
+            if off_speech && is_caps_line(t) && !t.starts_with('[') {
+                ctx.push(st.act, st.scene, None, Kind::Heading, i, t);
+                continue;
+            }
+            // Exit / Exeunt / Re-enter never start a spoken line (checked against the
+            // 1994 text), while "Enter" can ("Enter the house").
+            let always = matches!(fw.as_str(), "exit" | "exeunt" | "re-enter" | "reenter" | "manet" | "manent");
+            let starts_direction = always
+                || (strong && (para_start || set_apart))
+                || (weak && set_apart && ind > layout.cont_indent && (para_start || layout.hanging))
+                // 1994 edition: set apart from speech and worded like a direction.
+                || (off_speech && looks_like_direction(head));
+            if starts_direction {
+                st.in_direction = Some(ind);
+                push_with_brackets(ctx, &mut st, i, ind, t, Kind::Direction);
+                continue;
+            }
+            // An unnamed prologue/epilogue speech belongs to that role.
+            if st.speaker.is_none() {
+                if let Some(role) = st.role {
+                    st.speaker = Some(ctx.speaker_id(role.to_string()));
+                }
+            }
+            if para_start && ind > layout.cont_indent && !t.starts_with('[') {
+                ctx.review.indented_text_starts.push((ctx.work, i as u32));
+            }
+            if st.speaker.is_none() && !t.starts_with('[') {
+                ctx.review.unattributed_text.push((ctx.work, i as u32));
+            }
+        }
+        push_speech_at(ctx, &mut st, i, ind, t);
+    }
+}
+
+/// Spoken text: brackets become directions, and so does a right-aligned
+/// direction at the end of the line.
+fn push_speech_at(ctx: &mut Ctx, st: &mut PlayState, line: usize, indent: usize, text: &str) {
+    let text = text.trim_start();
+    match trailing_direction(text) {
+        Some(at) if st.in_bracket.is_none() => {
+            push_with_brackets(ctx, st, line, indent, &text[..at], Kind::Text);
+            push_with_brackets(ctx, st, line, indent, &text[at..], Kind::Direction);
+        }
+        _ => push_with_brackets(ctx, st, line, indent, text, Kind::Text),
+    }
+}
+
+/// Pushes `text`, splitting out `[ ... ]` spans as directions. Text outside
+/// brackets gets `outside` as its kind. Brackets may span lines (up to 4).
+fn push_with_brackets(ctx: &mut Ctx, st: &mut PlayState, line: usize, indent: usize, text: &str, outside: Kind) {
+    let mut rest = text;
+    loop {
+        if st.in_bracket.is_some() {
+            match rest.find(']') {
+                Some(j) => {
+                    ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, &rest[..j]);
+                    rest = &rest[j + 1..];
+                    st.in_bracket = None;
+                    // "[A dance] Exeunt": an exit right after a bracketed direction.
+                    let fw = first_word_lower(rest);
+                    if outside == Kind::Text && matches!(fw.as_str(), "exit" | "exeunt") && !rest.contains('[') {
+                        ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, rest);
+                        return;
+                    }
+                }
+                None => {
+                    ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, rest);
+                    st.bracket_lines += 1;
+                    if st.bracket_lines >= 4 {
+                        st.in_bracket = None;
+                        ctx.warnings.push(format!(
+                            "Unclosed '[' near line {}; stopped treating text as a direction.",
+                            line + 1
+                        ));
+                    }
+                    return;
+                }
+            }
+        } else {
+            match rest.find('[') {
+                Some(j) => {
+                    ctx.push(st.act, st.scene, st.speaker, outside, line, &rest[..j]);
+                    rest = &rest[j + 1..];
+                    st.in_bracket = Some(indent);
+                    st.bracket_lines = 0;
+                }
+                None => {
+                    ctx.push(st.act, st.scene, st.speaker, outside, line, rest);
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn segment_poem(ctx: &mut Ctx, from: usize, end: usize) {
+    let mut section: u8 = 0;
+    let lines = ctx.lines;
+    for i in from..end {
+        let t = lines[i].trim();
+        if t.is_empty() {
+            continue;
+        }
+        if is_byline(t) {
+            ctx.push(0, section, None, Kind::Heading, i, t);
+            continue;
+        }
+        if let Some(n) = parse_number(t.trim_end_matches('.')) {
+            section = u8::try_from(n).unwrap_or(u8::MAX);
+            ctx.push(0, section, None, Kind::Heading, i, t);
+            continue;
+        }
+        let has_caps_word = t.split(|c: char| !c.is_alphabetic()).any(|w| w.chars().count() >= 2);
+        if has_caps_word && !t.chars().any(char::is_lowercase) {
+            ctx.push(0, section, None, Kind::Heading, i, t);
+            continue;
+        }
+        ctx.push(0, section, None, Kind::Text, i, t);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn headings() {
+        assert_eq!(parse_heading("ACT I"), Some(Heading::Act(1, None)));
+        assert_eq!(parse_heading("ACT IV. SCENE 2."), Some(Heading::Act(4, Some(2))));
+        assert_eq!(parse_heading("ACT I. SCENE 1."), Some(Heading::Act(1, Some(1))));
+        assert_eq!(parse_heading("ACT Il. SCENE 1"), Some(Heading::Act(2, Some(1))), "lowercase L typo");
+        assert_eq!(parse_heading("SCENE III. A room in the castle."), Some(Heading::Scene(3)));
+        assert_eq!(parse_heading("Scene II. A Street."), Some(Heading::Scene(2)));
+        assert_eq!(parse_heading("                            SCENE VII."), Some(Heading::Scene(7)));
+        assert_eq!(parse_heading("THE PROLOGUE"), Some(Heading::Opening(None)));
+        assert_eq!(parse_heading("                     THE PROLOGUE."), Some(Heading::Opening(None)));
+        assert_eq!(parse_heading("                           EPILOGUE."), Some(Heading::Epilogue));
+        assert_eq!(parse_heading("                      INDUCTION. SCENE I."), Some(Heading::Opening(Some(1))));
+        assert_eq!(parse_heading("INDUCTION"), Some(Heading::Opening(None)));
+        assert_eq!(parse_heading("SCENE: Verona; Mantua."), None);
+        assert_eq!(parse_heading("SCENE:"), None);
+        assert_eq!(parse_heading("SCENE. During the greater part of the Play in Verona"), None);
+        assert_eq!(parse_heading("Scene individable, or poem unlimited"), None);
+        assert_eq!(parse_heading("PROLOGUE."), None);
+        assert_eq!(parse_heading("  PROLOGUE. Gentles, perchance you wonder at this show;"), None);
+    }
+
+    fn modern() -> Layout {
+        Layout { speaker_indent: 0, cont_indent: 0, hanging: false, mixed_names: vec![] }
+    }
+
+    fn hanging() -> Layout {
+        Layout {
+            speaker_indent: 2,
+            cont_indent: 4,
+            hanging: true,
+            mixed_names: vec!["Ham".into(), "1. Watch".into()],
+        }
+    }
+
+    fn sp(l: &Layout, line: &str) -> Option<(String, String)> {
+        l.speaker(line).map(|(n, r)| (n, r.to_string()))
+    }
+
+    #[test]
+    fn speakers_modern() {
+        let l = modern();
+        assert_eq!(sp(&l, "HAMLET."), Some(("HAMLET".into(), "".into())));
+        assert_eq!(sp(&l, "LADY MACBETH."), Some(("LADY MACBETH".into(), "".into())));
+        assert_eq!(sp(&l, "FIRST LORD."), Some(("FIRST LORD".into(), "".into())));
+        assert_eq!(sp(&l, "MRS. PAGE."), Some(("MRS. PAGE".into(), "".into())));
+        assert_eq!(sp(&l, "HAMLET. To be, or not to be"), Some(("HAMLET".into(), "To be, or not to be".into())));
+        assert_eq!(sp(&l, "O, O, O, O."), None);
+        assert_eq!(sp(&l, "COBWEB. READY."), None, "without indentation, a shouted rest is not speech");
+        assert_eq!(sp(&l, "I."), None);
+        assert_eq!(sp(&l, "To be, or not to be."), None);
+        assert_eq!(sp(&l, "ESCALUS, Prince of Verona."), None);
+        assert_eq!(sp(&l, "Ham. Nay come!"), None, "mixed case needs a hanging layout");
+    }
+
+    #[test]
+    fn speakers_hanging() {
+        let l = hanging();
+        assert_eq!(sp(&l, "  COUNTESS. In delivering my son"), Some(("COUNTESS".into(), "In delivering my son".into())));
+        assert_eq!(sp(&l, "  LAFEU.  [Kneeling]  Pardon"), Some(("LAFEU".into(), "[Kneeling]  Pardon".into())));
+        assert_eq!(sp(&l, "  Ham. Nay come! again!"), Some(("Ham".into(), "Nay come! again!".into())));
+        assert_eq!(sp(&l, "  2. Watch. [aside] I know that Deformed."), None, "not in mixed_names");
+        assert_eq!(sp(&l, "  1. Watch. How if 'a will not stand?"), Some(("1. Watch".into(), "How if 'a will not stand?".into())));
+        assert_eq!(sp(&l, "  OTHELLO.               What if I do obey?"), Some(("OTHELLO".into(), "What if I do obey?".into())));
+        assert_eq!(sp(&l, "    Ay. I will."), None, "continuation indent");
+        assert_eq!(sp(&l, "  COBWEB. Ready."), Some(("COBWEB".into(), "Ready.".into())));
+        assert_eq!(sp(&l, "  LYSANDER. Proceed, Moon."), Some(("LYSANDER".into(), "Proceed, Moon.".into())));
+        assert_eq!(sp(&l, "  Ay. I will."), None, "unknown mixed-case name");
+        assert_eq!(sp(&l, "                                    DIANA CAPILET.'"), None);
+    }
+
+    #[test]
+    fn trailing_directions() {
+        let at = |s: &str| trailing_direction(s).map(|i| s[i..].to_string());
+        assert_eq!(at("Heaven bless him! Farewell, Bertram.            Exit"), Some("Exit".into()));
+        assert_eq!(at("All may be well.                                  He kneels."), Some("He kneels.".into()));
+        assert_eq!(at("Come, my lord.                                They play."), Some("They play.".into()));
+        assert_eq!(at("Nay, then.   Exeunt"), Some("Exeunt".into()));
+        assert_eq!(at("To be, or not to be, that is the question"), None);
+        assert_eq!(at("Sirrah,   the man"), None, "pronoun start needs a wide gap");
+    }
+}
