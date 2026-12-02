@@ -35,8 +35,8 @@ pub fn run_stats(ix: &Index, a: &StatsArgs) -> String {
             if a.json {
                 return format!(
                     "{{\"stats\":{},\"kwic\":{}}}",
-                    st.to_json().to_string(),
-                    kw.to_json().to_string()
+                    st.to_json(),
+                    kw.to_json()
                 );
             }
             render(ix, &st, &kw)
@@ -62,7 +62,7 @@ fn thousands(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);

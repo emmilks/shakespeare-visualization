@@ -234,8 +234,8 @@ pub fn segment(raw: &str) -> Segmented {
             review: &mut out.review,
         };
         // Year line (1994 edition) and title are headings.
-        for i in ws.first_line..=ws.title_line {
-            let t = out.lines[i].trim();
+        for (i, line) in out.lines.iter().enumerate().take(ws.title_line + 1).skip(ws.first_line) {
+            let t = line.trim();
             if !t.is_empty() {
                 ctx.push(0, 0, None, Kind::Heading, i, t);
             }
@@ -245,8 +245,8 @@ pub fn segment(raw: &str) -> Segmented {
             WorkKind::Play => {
                 let body_start = find_play_body(&out.lines, after_title, end, &ws.title, ctx.warnings);
                 work.body_line = body_start as u32;
-                for i in after_title..body_start {
-                    let t = out.lines[i].trim();
+                for (i, line) in out.lines.iter().enumerate().take(body_start).skip(after_title) {
+                    let t = line.trim();
                     if is_byline(t) {
                         ctx.push(0, 0, None, Kind::Heading, i, t);
                     } else if !t.is_empty() {
@@ -482,7 +482,6 @@ fn parse_heading(line: &str) -> Option<Heading> {
     let centered = indent_of(line) >= 10;
     // Typo-tolerant: the 1994 edition has "ACT Il." with a lowercase L for II.
     let fixed: String = line
-        .trim()
         .split_whitespace()
         .map(|w| if w.len() <= 5 && w.contains('l') && w.chars().all(|c| "IVXl.".contains(c)) { w.replace('l', "I") } else { w.to_string() })
         .collect::<Vec<_>>()
@@ -916,8 +915,7 @@ fn segment_play(ctx: &mut Ctx, layout: &Layout, from: usize, end: usize) {
     };
 
     let lines = ctx.lines;
-    for i in from..end {
-        let raw = &lines[i];
+    for (i, raw) in lines.iter().enumerate().take(end).skip(from) {
         let t = raw.trim();
         if t.is_empty() {
             st.para_start = true;
@@ -1115,8 +1113,8 @@ fn push_with_brackets(ctx: &mut Ctx, st: &mut PlayState, line: usize, indent: us
 fn segment_poem(ctx: &mut Ctx, from: usize, end: usize) {
     let mut section: u8 = 0;
     let lines = ctx.lines;
-    for i in from..end {
-        let t = lines[i].trim();
+    for (i, line) in lines.iter().enumerate().take(end).skip(from) {
+        let t = line.trim();
         if t.is_empty() {
             continue;
         }

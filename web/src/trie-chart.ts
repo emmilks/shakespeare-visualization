@@ -44,6 +44,9 @@ function role(d: Datum): Role | "stub" {
   return isStub(d) ? "stub" : d.role;
 }
 
+/** "x,y" for SVG path data and translate(). */
+const xyStr = (p: XY) => `${p[0]},${p[1]}`;
+
 /** Layout coordinates (x = breadth, y = depth) to screen coordinates. */
 function cart(x: number, y: number, layout: Layout): XY {
   if (layout === "h") return [round(y), round(x)];
@@ -55,15 +58,16 @@ function linkPath(s: Node, t: Node, layout: Layout): string {
   const e = cart(t.x, t.y, layout);
   if (layout === "h") {
     const mx = round((a[0] + e[0]) / 2);
-    return `M${a}C${mx},${a[1]} ${mx},${e[1]} ${e}`;
+    return `M${xyStr(a)}C${mx},${a[1]} ${mx},${e[1]} ${xyStr(e)}`;
   }
   const mid = (s.y + t.y) / 2;
-  return `M${a}C${cart(s.x, mid, layout)} ${cart(t.x, mid, layout)} ${e}`;
+  return `M${xyStr(a)}C${xyStr(cart(s.x, mid, layout))} ${xyStr(cart(t.x, mid, layout))} ${xyStr(e)}`;
 }
 
 /** A zero-length link at `p`, so links grow out of / shrink into a node. */
 function pointPath(p: XY): string {
-  return `M${p}C${p} ${p} ${p}`;
+  const q = xyStr(p);
+  return `M${q}C${q} ${q} ${q}`;
 }
 
 function describe(d: Datum): string {
@@ -119,7 +123,7 @@ export class TrieChart {
     this.zoom = d3
       .zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.08, 4])
-      .on("zoom", (ev) => this.zoomG.attr("transform", ev.transform));
+      .on("zoom", (ev: d3.D3ZoomEvent<SVGSVGElement, unknown>) => this.zoomG.attr("transform", ev.transform.toString()));
     this.svg.call(this.zoom).on("dblclick.zoom", null);
   }
 
@@ -199,14 +203,14 @@ export class TrieChart {
       .attr("opacity", 0)
       .attr("transform", (n) => {
         const pk = n.parent ? keyOf(n.parent.data) : "";
-        return `translate(${pos.get(pk) ?? this.prev.get(keyOf(n.data)) ?? [0, 0]})`;
+        return `translate(${xyStr(pos.get(pk) ?? this.prev.get(keyOf(n.data)) ?? [0, 0])})`;
       })
       .remove();
 
     const enter = nodeSel
       .enter()
       .append("g")
-      .attr("transform", (n) => `translate(${start(n)})`)
+      .attr("transform", (n) => `translate(${xyStr(start(n))})`)
       .attr("opacity", 0);
     enter.append("circle").attr("class", "ring");
     enter.append("circle").attr("class", "dot");
@@ -246,7 +250,7 @@ export class TrieChart {
     all.order();
     all
       .transition(t)
-      .attr("transform", (n) => `translate(${pos.get(keyOf(n.data))})`)
+      .attr("transform", (n) => `translate(${xyStr(pos.get(keyOf(n.data)) ?? [0, 0])})`)
       .attr("opacity", (n) => 0.25 + 0.75 * n.data.focus);
 
     this.prev = pos;
@@ -268,7 +272,10 @@ export class TrieChart {
     const tr = d3.zoomIdentity
       .translate(w / 2 - (s * (x0 + x1)) / 2, h / 2 - (s * (y0 + y1)) / 2)
       .scale(s);
-    this.svg.transition().duration(DURATION).call(this.zoom.transform, tr);
+    this.svg
+      .transition()
+      .duration(DURATION)
+      .call((tn) => this.zoom.transform(tn, tr));
   }
 
   private activate(n: Node): void {

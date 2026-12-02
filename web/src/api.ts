@@ -21,6 +21,13 @@ export interface LoadInfo {
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 
+/** Messages from the worker (see worker.ts). */
+type WorkerMessage =
+  | { ready: LoadInfo }
+  | { failed: string }
+  | { id: number; result: unknown }
+  | { id: number; error: string };
+
 export class Api {
   private worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   private pending = new Map<number, Pending>();
@@ -30,10 +37,10 @@ export class Api {
 
   constructor() {
     this.ready = new Promise((resolve, reject) => {
-      this.worker.onmessage = (ev: MessageEvent) => {
+      this.worker.onmessage = (ev: MessageEvent<WorkerMessage>) => {
         const d = ev.data;
-        if (d.ready) return resolve(d.ready as LoadInfo);
-        if (d.failed) return reject(new Error(d.failed));
+        if ("ready" in d) return resolve(d.ready);
+        if ("failed" in d) return reject(new Error(d.failed));
         const p = this.pending.get(d.id);
         if (!p) return;
         this.pending.delete(d.id);

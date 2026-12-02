@@ -340,7 +340,7 @@ impl Corpus {
         // Rebuild token -> chunk, and each chunk's text from its line.
         let mut token_chunk = Vec::with_capacity(n_tokens);
         for (ci, &n) in chunk_tokens.iter().enumerate() {
-            token_chunk.extend(std::iter::repeat(ci as u32).take(n));
+            token_chunk.extend(std::iter::repeat_n(ci as u32, n));
         }
         if token_chunk.len() != tokens.len() {
             return Err("corpus.bin: chunk token counts do not match the token list".into());

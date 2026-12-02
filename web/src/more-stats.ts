@@ -3,10 +3,23 @@
 
 import * as Plot from "@observablehq/plot";
 import { fmt, fmt1, fmt2, plural } from "./format";
-import type { Stats, Summary } from "./types";
+import type { Genre, Stats, Summary, WorkCount } from "./types";
 import { barList, panel, table } from "./widgets";
 
 const style = { background: "transparent", fontSize: "11px", color: "var(--fg-2)" };
+
+// Row types for the chart data, so the tooltip callbacks are typed.
+interface PositionRow {
+  x1: number;
+  x2: number;
+  count: number;
+}
+type TimeRow = WorkCount & { title: string; genre: Genre; year: number };
+interface ZipfMark {
+  rank: number;
+  count: number;
+  word: string;
+}
 
 /** Fills `el` with the speakers list, the rate sentence and three charts. */
 export function renderMore(el: HTMLElement, s: Stats, summary: Summary, stage: boolean): void {
@@ -69,7 +82,7 @@ function positionChart(s: Stats, width: number) {
           x1: "x1",
           x2: "x2",
           y: "count",
-          title: (d) => `${fmt(d.x1)}–${fmt(d.x2)}% of the way through: ${plural(d.count, "occurrence")}`,
+          title: (d: PositionRow) => `${fmt(d.x1)}–${fmt(d.x2)}% of the way through: ${plural(d.count, "occurrence")}`,
         }),
       ),
     ],
@@ -96,7 +109,8 @@ function timeChart(s: Stats, summary: Summary, width: number) {
         Plot.pointer({
           x: "year",
           y: "per_10k",
-          title: (d) => `${d.title} (${d.year}, ${d.genre})\n${fmt2(d.per_10k)} per 10,000 words · ${plural(d.count, "occurrence")}`,
+          title: (d: TimeRow) =>
+            `${d.title} (${d.year}, ${d.genre})\n${fmt2(d.per_10k)} per 10,000 words · ${plural(d.count, "occurrence")}`,
         }),
       ),
     ],
@@ -119,7 +133,7 @@ function zipfChart(s: Stats, summary: Summary, stage: boolean, width: number) {
       Plot.text(mark, {
         x: "rank",
         y: "count",
-        text: (d) => `${d.word} (#${fmt(d.rank)})`,
+        text: (d: ZipfMark) => `${d.word} (#${fmt(d.rank)})`,
         dx: 8,
         textAnchor: "start",
         fill: "var(--fg)",
