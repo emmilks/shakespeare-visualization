@@ -30,7 +30,7 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
    - `npm run test:rust`: `cargo test --workspace` (75 tests, including the real-corpus snapshots on
      `web/public/corpus.bin`) and `wasm-pack test --node` (6 tests).
    - `npm run build:wasm`, so the browser runs the current Rust code.
-   - `npm test`: 25 Vitest unit tests.
+   - `npm test`: 30 Vitest unit tests.
    - `npm run build`: tsc + Vite.
    - `npm run test:e2e`: 2 Playwright smoke tests in the installed Microsoft Edge (`PW_CHANNEL=chrome` for Chrome); it
      starts or reuses the dev server.
@@ -241,11 +241,19 @@ claude/plan.md      this file
   - The target's label is its whole word in a larger bold font, which used to overlap neighbors (e.g. "goddess" over
     "godden" in horizontal mode). The tree layout now gives the target and its parent twice the usual separation from
     their neighbors (`TARGET_ROOM`).
-  - Radial mode scales all radii by one factor when neighboring leaves are closer than a label line along the arc
-    (`radialSpread`: 10th-percentile gap, at least 13 px, factor capped at 2.5); letters of open nodes sit beside the
-    incoming link, as in horizontal mode.
-  - Checked by measuring the rotated label rectangles for 12 words in both layouts: no label overlaps the target; no
-    overlaps at all except radial "a" (about 200 nodes around a one-letter search, where the 2.5 cap is reached).
+  - Label spacing uses measured line boxes: the chart measures a hidden SVG text once per font size (`lineBox`),
+    because browsers round line boxes to whole pixels and the ratio to the font size isn't constant. `labelGap` is the
+    taller neighbor's line box plus 1 px. Horizontal rows are at least that far apart.
+  - Radial mode scales all radii by one factor (`radialSpread`, capped at 2.5) so that labels on the **same ring**
+    (leaves and collapsed nodes, compared with their neighbors on that ring, wrapping around) are a `labelGap` apart.
+    Comparing leaves on different rings (an earlier version) inflated sparse trees like "sweet" to 2.5×.
+  - Where the cap isn't enough (the densest views: one-letter searches), `crowdedLabels` hides the weaker label (by
+    occurrences) of each colliding pair on a ring; the target and path labels are never hidden, and hidden labels stay
+    in the tooltip, the ARIA label and "Trie as text". Letters of open nodes sit beside the incoming link.
+  - Checked by measuring every label's rotated rectangle in the chart's own coordinates, after transitions settle, for
+    17 searches (incl. "a", "b", "t", "s" and the empty search) in both layouts: no overlaps at all; labels hidden only
+    in radial "b" (25 of 376) and "t" (2 of 363). Note when measuring: at the fitted zoom of dense views (0.15–0.2×)
+    `getBBox` rounds text boxes to screen pixels (multiples of 5 units), which shows false overlaps; zoom in to check.
 
 ## Phase 6 — Dashboard (done)
 

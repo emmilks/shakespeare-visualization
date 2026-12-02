@@ -126,6 +126,23 @@ export class TrieChart {
       .scaleExtent([0.08, 4])
       .on("zoom", (ev: d3.D3ZoomEvent<SVGSVGElement, unknown>) => this.zoomG.attr("transform", ev.transform.toString()));
     this.svg.call(this.zoom).on("dblclick.zoom", null);
+
+    // Measure label line boxes with a hidden text in the same SVG (same font), once per size.
+    const probe = this.svg
+      .append("text")
+      .attr("visibility", "hidden")
+      .attr("aria-hidden", "true")
+      .text("Mg+");
+    const measured = new Map<number, number>();
+    lineBox = (size) => {
+      let h = measured.get(size);
+      if (h === undefined) {
+        probe.attr("font-size", `${size}px`);
+        h = probe.node()?.getBBox().height || 1.7 * size;
+        measured.set(size, h);
+      }
+      return h;
+    };
   }
 
   /** Draws `view`; `fit` zooms to the target's neighborhood afterwards. */
@@ -150,7 +167,11 @@ export class TrieChart {
       tree = d3
         .tree<Datum>()
         .nodeSize([ROW, COL])
-        .separation((a, b) => (a.parent === b.parent ? 1 : 1.3) * room(a, b))(root);
+        // Rows are ROW px apart; labels near the target are larger, so give them at least a line.
+        .separation(
+          (a, b) =>
+            (a.parent === b.parent ? 1 : 1.3) * Math.max(room(a, b), labelGap(a.data.focus, b.data.focus) / ROW),
+        )(root);
     } else {
       const depth = Math.max(1, root.height);
       const leaves = root.leaves().length;
@@ -168,7 +189,7 @@ export class TrieChart {
       });
       // Leaf labels stack along the arcs; if neighboring leaves are closer than a line of
       // text, push every ring outward (by one factor, so the shape is kept).
-      const spread = radialSpread(tree);
+      const spread = radialSpread(tree, (a, b) => labelGap(a.data.focus, b.data.focus), isCollapsed);
       tree.each((n) => {
         n.y *= spread;
       });
@@ -183,6 +204,18 @@ export class TrieChart {
         });
       }
     }
+    // Radial mode: where spreading wasn't enough, hide the weaker of two colliding labels.
+    const hidden =
+      layout === "r"
+        ? crowdedLabels(
+            tree,
+            (a, b) => labelGap(a.data.focus, b.data.focus),
+            isCollapsed,
+            (n) => (isStub(n.data) ? n.data.more.count : n.data.subtree_count),
+            (n) => !isStub(n.data) && (n.data.role === "target" || n.data.role === "path"),
+          )
+        : new Set<Node>();
+
     const nodes: Node[] = [];
     tree.eachBefore((n) => void nodes.push(n));
     const links = tree.links();
@@ -266,8 +299,8 @@ export class TrieChart {
       .attr("display", (n) => (!isStub(n.data) && n.data.word ? null : "none"));
     all
       .select<SVGTextElement>("text")
-      .text(label)
-      .attr("font-size", (n) => `${(9 + 4 * n.data.focus).toFixed(1)}px`)
+      .text((n) => (hidden.has(n) ? "" : label(n)))
+      .attr("font-size", (n) => `${fontSize(n.data.focus).toFixed(1)}px`)
       .each(function (n) {
         placeLabel(d3.select(this), n, layout);
       });
@@ -309,26 +342,110 @@ export class TrieChart {
   }
 }
 
-const LEAF_GAP = 13; // px of arc wanted between neighboring leaves in radial mode (about one label line)
+const LEAF_GAP = 13; // default px of arc wanted between neighboring leaves (about one small label line)
 const MAX_SPREAD = 2.5;
 
+/** Label font size in px (rounded to 0.1 px, as written to the SVG): larger near the target. */
+export function fontSize(focus: number): number {
+  return Math.round((9 + 4 * focus) * 10) / 10;
+}
+
 /**
- * How much to scale the radial layout's radii so that most neighboring leaves are at
- * least LEAF_GAP apart along their arcs. Uses the 10th-percentile gap, so a single
- * tight pair doesn't blow up the whole tree; capped at MAX_SPREAD.
+ * Height of a label's line box at a font size. The chart replaces this estimate with a
+ * measurement of its own SVG text (see TrieChart): browsers round line boxes to whole
+ * pixels, so the ratio isn't constant (e.g. 15 px for 11.5 px text, 20 px for 11.9 px).
  */
-export function radialSpread<T>(tree: d3.HierarchyPointNode<T>): number {
-  const leaves = tree.leaves().sort((a, b) => a.x - b.x);
-  const gaps: number[] = [];
-  for (let i = 1; i < leaves.length; i++) {
-    const a = leaves[i - 1];
-    const b = leaves[i];
-    gaps.push((b.x - a.x) * Math.min(a.y, b.y));
+let lineBox: (size: number) => number = (size) => 1.7 * size;
+
+/** Space wanted between two neighboring labels: the taller one's line box plus a pixel. */
+export function labelGap(focusA: number, focusB: number): number {
+  return lineBox(fontSize(Math.max(focusA, focusB))) + 1;
+}
+
+/**
+ * How much to scale the radial layout's radii so that labels on the same ring are at
+ * least `need(a, b)` px apart along the arc (by default LEAF_GAP), capped at MAX_SPREAD.
+ *
+ * Only nodes that draw their label outward on their ring (`labelled`, by default the
+ * leaves) are compared, and only with their neighbors on the same ring (same depth,
+ * wrapping around the circle): two labels on different rings at a similar angle are a
+ * ring apart and don't collide, and counting them would inflate the whole tree.
+ */
+export function radialSpread<T>(
+  tree: d3.HierarchyPointNode<T>,
+  need: (a: d3.HierarchyPointNode<T>, b: d3.HierarchyPointNode<T>) => number = () => LEAF_GAP,
+  labelled: (n: d3.HierarchyPointNode<T>) => boolean = (n) => !n.children,
+): number {
+  const rings = new Map<number, d3.HierarchyPointNode<T>[]>();
+  for (const n of tree.descendants()) {
+    if (!labelled(n)) continue;
+    const ring = rings.get(n.depth) ?? [];
+    ring.push(n);
+    rings.set(n.depth, ring);
   }
-  if (gaps.length < 2) return 1;
-  gaps.sort((a, b) => a - b);
-  const low = gaps[Math.floor(gaps.length * 0.1)];
-  return low > 0 && low < LEAF_GAP ? Math.min(MAX_SPREAD, LEAF_GAP / low) : 1;
+  let worst = 0;
+  let count = 0;
+  for (const ring of rings.values()) {
+    count += ring.length;
+    if (ring.length < 2) continue;
+    ring.sort((a, b) => a.x - b.x);
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % ring.length];
+      const turn = i + 1 < ring.length ? b.x - a.x : b.x + 2 * Math.PI - a.x;
+      const gap = turn * Math.min(a.y, b.y);
+      if (gap > 0) worst = Math.max(worst, need(a, b) / gap);
+    }
+  }
+  if (count < 3) return 1;
+  return worst > 1 ? Math.min(MAX_SPREAD, worst) : 1;
+}
+
+/**
+ * Labels to hide where neighbors on the same ring are still closer than `need(a, b)`
+ * after spreading (the densest views, e.g. one-letter searches): walking each ring in
+ * order, of two colliding labels the one with the lower `weight` is hidden. Nodes with
+ * `keep` are never hidden. Hidden labels stay available as tooltips and ARIA labels.
+ */
+export function crowdedLabels<T>(
+  tree: d3.HierarchyPointNode<T>,
+  need: (a: d3.HierarchyPointNode<T>, b: d3.HierarchyPointNode<T>) => number,
+  labelled: (n: d3.HierarchyPointNode<T>) => boolean,
+  weight: (n: d3.HierarchyPointNode<T>) => number,
+  keep: (n: d3.HierarchyPointNode<T>) => boolean = () => false,
+): Set<d3.HierarchyPointNode<T>> {
+  const hidden = new Set<d3.HierarchyPointNode<T>>();
+  const rings = new Map<number, d3.HierarchyPointNode<T>[]>();
+  for (const n of tree.descendants()) {
+    if (!labelled(n)) continue;
+    const ring = rings.get(n.depth) ?? [];
+    ring.push(n);
+    rings.set(n.depth, ring);
+  }
+  const rank = (n: d3.HierarchyPointNode<T>) => (keep(n) ? Infinity : weight(n));
+  for (const ring of rings.values()) {
+    ring.sort((a, b) => a.x - b.x);
+    let last: d3.HierarchyPointNode<T> | null = null;
+    for (const n of ring) {
+      if (last && (n.x - last.x) * Math.min(n.y, last.y) < need(last, n)) {
+        if (rank(n) > rank(last)) {
+          hidden.add(last);
+          last = n;
+        } else {
+          hidden.add(n);
+        }
+      } else {
+        last = n;
+      }
+    }
+    // The ring closes: the last shown label may collide with the first one.
+    const first = ring.find((n) => !hidden.has(n));
+    if (last && first && last !== first) {
+      const gap = (first.x + 2 * Math.PI - last.x) * Math.min(first.y, last.y);
+      if (gap < need(last, first)) hidden.add(rank(first) > rank(last) ? last : first);
+    }
+  }
+  return hidden;
 }
 
 /** Puts a node's label beside it, outward for leaves and stubs, inward otherwise; upright in radial mode. */
