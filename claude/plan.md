@@ -368,3 +368,18 @@ that already exist in the info line.
   decision. For the `.wasm`, `opt-level = "s"` is the fallback. Today: 33 KB of JS and 106 KB of WASM, gzipped.
 - Optional: map the 1994 speaker abbreviations (`Ham` → HAMLET) using each play's Dramatis Personæ.
 - Optional: gzip `corpus.bin` for hosting (local dev serves it uncompressed).
+- Idea, maybe never: generalize the explorer to any text, e.g. other Project Gutenberg works such as the *Iliad* and
+  the *Odyssey*, or a text file the user provides. Notes for if it happens:
+  - What is Shakespeare-specific today: segmentation (works, acts, scenes, speakers, stage directions, the 1994
+    layout quirks), the works table (genres, years), the tokenizer's elision rules, and dashboard pieces built on that
+    structure ("Who says it", "Position in the play", genre colors, "Over time").
+  - The trie, counts, collocates, sample lines and concordance don't depend on that structure, so a generic mode could
+    keep them and segment by Gutenberg's header/footer markers and by chapters or books ("BOOK I", "CHAPTER 1") instead
+    of plays and speakers.
+  - A text profile per source (how to find works and sections, which dashboard panels apply) keeps the Shakespeare
+    mode as is; `corpus.bin` would record which profile built it.
+  - User-provided files could be indexed in the browser: `Corpus::build` is pure Rust with no IO, so it already
+    compiles to WASM; the worker would build from the uploaded text instead of fetching `corpus.bin`.
+  - The *Iliad* and *Odyssey* on Gutenberg are English translations (e.g. Butler, Pope), so the counts describe the
+    translation; the UI should name the translator and edition.
+  - Tests would need fixtures and snapshots per profile, and the CI corpus pinning (URL + SHA-256) per text.
