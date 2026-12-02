@@ -1,9 +1,58 @@
-/target/
+# --- Project data and generated files -------------------------------------------
+# Downloaded Gutenberg text and the segmentation dump (cargo run -p ingest).
 /data/raw/
 /data/debug/
-/web/node_modules/
-/web/dist/
+# Built by `npm run build:data`: the corpus for the browser and the wasm-pack output.
 /web/public/corpus.bin
 /web/src/wasm/
+
+# --- Rust ---------------------------------------------------------------------------
+# Build output (Cargo.lock stays tracked: this workspace builds binaries).
+/target/
+**/*.rs.bk
+# Windows debug symbols and other build leftovers outside target/.
+*.pdb
+# wasm-pack's default output folder, if built without --out-dir.
+pkg/
+
+# --- Node / TypeScript / Vite -------------------------------------------------------
+# Dependencies, anywhere in the repo (package-lock.json stays tracked).
+node_modules/
+# Builds and caches.
+/web/dist/
+dist-ssr/
+.vite/
+*.tsbuildinfo
+.eslintcache
+.npm/
+# Test output: Playwright reports, Vitest/Istanbul coverage.
 /web/test-results/
 /web/playwright-report/
+/web/blob-report/
+/web/playwright/.cache/
+coverage/
+# Logs.
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- Secrets and local environment --------------------------------------------------
+.env
+.env.*
+!.env.example
+*.local
+
+# --- Editors and operating systems --------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Claude Code: personal settings (shared project config like launch.json stays) ---
+.claude/settings.local.json
