@@ -13,11 +13,12 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:rust": "cargo test --workspace && wasm-pack test --node ../crates/wasm",
-    "lint": "npm run lint:ts && npm run lint:html && npm run lint:css && npm run lint:md",
+    "lint": "npm run lint:ts && npm run lint:html && npm run lint:css && npm run lint:md && npm run lint:actions",
     "lint:ts": "eslint .",
     "lint:html": "html-validate index.html",
     "lint:css": "biome lint",
     "lint:md": "cd .. && markdownlint-cli2",
+    "lint:actions": "cd .. && actionlint",
     "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings && cargo clippy -p shakespeare-wasm --all-targets --target wasm32-unknown-unknown -- -D warnings",
     "check": "npm run lint:rust && npm run lint && npm run test:rust && npm run build:wasm && npm test && npm run build && npm run test:e2e"
   },

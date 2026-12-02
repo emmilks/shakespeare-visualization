@@ -1,5 +1,5 @@
 # CI: the same checks as `npm run check` (see "Change process" in claude/plan.md),
-# split into a lint job and a test job that run in parallel.
+# split into a lint job and a test job (Ubuntu and Windows) that run in parallel.
 name: CI
 
 on:
@@ -27,25 +27,28 @@ env:
 
 jobs:
   lint:
-    name: Lint (clippy, ESLint, html-validate, Biome, markdownlint)
+    name: Lint (actionlint, clippy, ESLint, html-validate, Biome, markdownlint)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
+        shell: bash
         working-directory: web
     steps:
       - uses: actions/checkout@v5
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-          components: clippy
-
-      - uses: Swatinem/rust-cache@v2
-
+      # actionlint checks the workflow files (and, with the runner's shellcheck, their scripts);
+      # it runs as part of `npm run lint` below.
       - uses: taiki-e/install-action@v2
         with:
-          tool: wasm-pack
+          tool: actionlint,wasm-pack
+
+      # Installs the version, components and targets pinned in rust-toolchain.toml.
+      - name: Rust toolchain
+        working-directory: .
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
 
       - uses: actions/setup-node@v5
         with:
@@ -62,22 +65,32 @@ jobs:
       - name: Build the WASM package
         run: npm run build:wasm
 
-      - name: ESLint, html-validate, Biome (CSS), markdownlint
+      - name: ESLint, html-validate, Biome (CSS), markdownlint, actionlint
         run: npm run lint
 
   test:
-    name: Test (Rust, WASM, Vitest, build, Playwright)
-    runs-on: ubuntu-latest
+    name: Test on ${{ matrix.os }} (Rust, WASM, Vitest, build, Playwright)
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Playwright browser: the runner's Chrome on Ubuntu, Edge on Windows (as on the dev machine).
+          - os: ubuntu-latest
+            browser: chrome
+          - os: windows-latest
+            browser: msedge
     defaults:
       run:
+        shell: bash
         working-directory: web
     steps:
       - uses: actions/checkout@v5
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+      - name: Rust toolchain
+        working-directory: .
+        run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
 
@@ -128,17 +141,16 @@ jobs:
       - name: Production build (tsc + Vite)
         run: npm run build
 
-      # Playwright uses the installed Microsoft Edge locally; GitHub's Ubuntu image has Google Chrome.
       - name: Playwright smoke test
         env:
-          PW_CHANNEL: chrome
+          PW_CHANNEL: ${{ matrix.browser }}
         run: npm run test:e2e
 
       - name: Upload the Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.os }}
           path: |
             web/playwright-report/
             web/test-results/

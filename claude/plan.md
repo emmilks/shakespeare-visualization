@@ -20,6 +20,8 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
      - CSS, `lint:css`: Biome's recommended lint rules on `src/**/*.css`; its formatter is off (`web/biome.json`).
      - Markdown, `lint:md`: markdownlint-cli2 on the repo's own `.md` files, with the default rules and line length 120
        (tables and code blocks exempt) (`.markdownlint-cli2.jsonc` at the repo root).
+     - GitHub Actions, `lint:actions`: actionlint on `.github/workflows/` (installed with `winget install
+       rhysd.actionlint`; CI installs it with `taiki-e/install-action` and also runs shellcheck on the scripts).
 2. **Never change test code to get green.** Tests are `crates/*/tests/`, `#[cfg(test)]` modules, `web/test/`, `web/e2e/`
    and `web/playwright.config.ts`. Fix the app code instead. The only exceptions are a change the user asked for that
    intentionally changes behavior (then update the tests and say so), and regenerating real-corpus snapshots after an
@@ -42,23 +44,36 @@ when tests are added. A fresh checkout needs `npm install` and `npm run build:da
 ### CI (GitHub Actions)
 
 `.github/workflows/ci.yml` runs the same checks on every pull request to `main`, on every push to `main` (merges
-included) and by hand (`workflow_dispatch`). Two parallel jobs on `ubuntu-latest`:
+included) and by hand (`workflow_dispatch`). Jobs run in parallel:
 
-- **lint**: clippy (native and wasm32), then `npm run build:wasm` (type-aware ESLint needs the generated bindings),
-  then `npm run lint` (ESLint, html-validate, Biome, markdownlint). No corpus needed.
-- **test**: downloads the 1994 MIT text, checks its SHA-256 (cached by hash), builds `corpus.bin` with
-  `ingest -- --input data/raw/pg100.txt --no-dump`, then runs `test:rust` (cargo + wasm-pack), `build:wasm`, Vitest,
-  `npm run build` and Playwright with `PW_CHANNEL=chrome` (GitHub's Ubuntu image has Chrome; locally it's Edge).
-  The Playwright report is uploaded as an artifact when the job fails.
+- **lint** (Ubuntu): clippy (native and wasm32), then `npm run build:wasm` (type-aware ESLint needs the generated
+  bindings), then `npm run lint` (ESLint, html-validate, Biome, markdownlint, actionlint). No corpus needed.
+- **test** (Ubuntu and Windows): downloads the 1994 MIT text, checks its SHA-256 (cached by hash), builds `corpus.bin`
+  with `ingest -- --input data/raw/pg100.txt --no-dump`, then runs `test:rust` (cargo + wasm-pack), `build:wasm`,
+  Vitest, `npm run build` and Playwright (Chrome on Ubuntu, Edge on Windows like the dev machine). The Playwright
+  report is uploaded as an artifact when a test job fails. `fail-fast` is off, so one OS failing doesn't hide the other.
+
+`.github/workflows/audit.yml` reports security advisories (`npm audit` on `web/package-lock.json`, `cargo audit` on
+`Cargo.lock`) on pull requests, pushes to `main`, weekly (Mondays) and by hand. It never fails: findings become
+warnings and go into the job summary. Don't make it a required check. (At the time of writing npm audit reports two
+moderate advisories in dev-only lint tooling: `glob` and `katex` via markdownlint.)
+
+`.github/dependabot.yml` opens weekly update PRs for npm (`/web`), Cargo and the GitHub Actions versions, with minor
+and patch updates grouped per ecosystem. Each PR runs CI, so updates only land green.
+
+`rust-toolchain.toml` pins Rust (1.100.0, with clippy, rustfmt and the wasm32 target) locally and in CI, so a new Rust
+release can't change clippy's verdict unannounced. Bump it on purpose and fix any new warnings in the same change.
 
 Notes:
 
 - The tests are pinned to the 1994 edition. `ingest` would try gutenberg.org first and get the modern edition, so CI
-  downloads `CORPUS_URL` and checks `CORPUS_SHA256` (both in the workflow's `env`). When switching editions, update
+  downloads `CORPUS_URL` and checks `CORPUS_SHA256` (both in `ci.yml`'s `env`). When switching editions, update
   both together with the snapshots and the smoke test's numbers.
-- Runs are cancelled when a newer commit is pushed to the same branch or PR; the workflow only has read access.
-- Not verified yet: the repo has no GitHub remote, so the workflow has not run. Before relying on it, push and check
-  the first run (especially the Chrome channel for Playwright, which was not tried locally).
+- Runs are cancelled when a newer commit is pushed to the same branch or PR; the workflows only have read access.
+- **Branch protection** (the user will set it up with the GitHub repo): require the `lint` and both `test` checks on
+  `main`; not the audit jobs.
+- Not verified yet: the repo has no GitHub remote, so the workflows have not run. Check the first run, especially
+  Playwright with Chrome on Ubuntu (not tried locally) and shellcheck's verdict on the scripts (no shellcheck locally).
 
 Things to know:
 
@@ -326,6 +341,11 @@ that already exist in the info line.
 
 ## Later
 
-- Switch to the modern Gutenberg edition before deploying; set up a static-host build workflow.
+- Switch to the modern Gutenberg edition before deploying (the 1994 text is for personal, non-commercial use).
+- When going public: a deploy job that builds the static site from `main` and publishes it (e.g. GitHub Pages).
+- When going public, maybe: a bundle-size check in CI that fails when the page's JS or the `.wasm` grows past a set
+  limit (gzipped). When it fails, either find what grew (often a new import pulling in a large library: import less
+  or load it on demand, as with Observable Plot) or raise the limit on purpose in the same PR, so growth is a reviewed
+  decision. For the `.wasm`, `opt-level = "s"` is the fallback. Today: 33 KB of JS and 106 KB of WASM, gzipped.
 - Optional: map the 1994 speaker abbreviations (`Ham` → HAMLET) using each play's Dramatis Personæ.
 - Optional: gzip `corpus.bin` for hosting (local dev serves it uncompressed).

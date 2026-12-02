@@ -123,13 +123,16 @@ wasm-pack test --node crates/wasm   # Explorer compiled to WebAssembly
 cd web
 npm test                            # Vitest unit tests
 npm run test:e2e                    # Playwright smoke test (uses the installed Microsoft Edge)
-npm run lint                        # ESLint, html-validate, Biome (CSS) and markdownlint
+npm run lint                        # ESLint, html-validate, Biome (CSS), markdownlint and actionlint
 npm run check                       # everything: all linters incl. clippy, all tests, the WASM and the production build
 ```
 
 Every code change runs `npm run check` (from `web/`) and is committed only when it passes; see "Change process" in
 `claude/plan.md`. GitHub Actions (`.github/workflows/ci.yml`) runs the same linters and tests on pull requests to
-`main` and on pushes to `main`; it downloads the 1994 edition and checks its hash, because the tests are pinned to it.
+`main` and on pushes to `main`, with the tests on Ubuntu and Windows; it downloads the 1994 edition and checks its hash,
+because the tests are pinned to it. `audit.yml` reports npm and Cargo security advisories without blocking, and
+Dependabot proposes dependency updates weekly. The Rust version is pinned in `rust-toolchain.toml`. Linting the
+workflows locally needs actionlint (`winget install rhysd.actionlint`).
 
 The real-corpus tests read `web/public/corpus.bin` (run `npm run build:data` first). After an intended change to
 the trie view or the edition, accept new snapshots with `UPDATE_SNAPSHOTS=1 cargo test -p corpus --test real_corpus`.

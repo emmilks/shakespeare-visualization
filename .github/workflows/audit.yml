@@ -1,0 +1,86 @@
+# Security advisories for npm and Cargo dependencies. Reports only: findings show up as
+# warnings and in the job summary, and the jobs stay green so they never block a merge.
+# (Don't make these required checks.) Also runs weekly, since advisories appear without
+# any change to the code.
+name: Audit
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  npm:
+    name: npm audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+
+      # npm audit only needs package-lock.json, so no install.
+      - name: npm audit (report only)
+        run: |
+          set +e
+          npm audit > audit.txt 2>&1
+          code=$?
+          {
+            echo "## npm audit"
+            echo '```text'
+            cat audit.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat audit.txt
+          if [ "$code" -ne 0 ]; then
+            echo "::warning title=npm audit::npm advisories found; see the job summary"
+          fi
+          exit 0
+
+  cargo:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      # `cargo audit` runs through rustup, which uses the version pinned in rust-toolchain.toml.
+      - name: Rust toolchain
+        run: rustup toolchain install
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: cargo audit (report only)
+        run: |
+          set +e
+          cargo audit > audit.txt 2>&1
+          code=$?
+          {
+            echo "## cargo audit"
+            echo '```text'
+            cat audit.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat audit.txt
+          if [ "$code" -ne 0 ]; then
+            echo "::warning title=cargo audit::RustSec advisories found; see the job summary"
+          fi
+          exit 0
