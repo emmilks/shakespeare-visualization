@@ -128,7 +128,8 @@ npm run check                       # everything: all linters incl. clippy, all 
 ```
 
 Every code change runs `npm run check` (from `web/`) and is committed only when it passes; see "Change process" in
-`claude/plan.md`.
+`claude/plan.md`. GitHub Actions (`.github/workflows/ci.yml`) runs the same linters and tests on pull requests to
+`main` and on pushes to `main`; it downloads the 1994 edition and checks its hash, because the tests are pinned to it.
 
 The real-corpus tests read `web/public/corpus.bin` (run `npm run build:data` first). After an intended change to
 the trie view or the edition, accept new snapshots with `UPDATE_SNAPSHOTS=1 cargo test -p corpus --test real_corpus`.

@@ -39,6 +39,27 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
 when tests are added. A fresh checkout needs `npm install` and `npm run build:data` first (rebuilds `corpus.bin` and
 `src/wasm/`).
 
+### CI (GitHub Actions)
+
+`.github/workflows/ci.yml` runs the same checks on every pull request to `main`, on every push to `main` (merges
+included) and by hand (`workflow_dispatch`). Two parallel jobs on `ubuntu-latest`:
+
+- **lint**: clippy (native and wasm32), then `npm run build:wasm` (type-aware ESLint needs the generated bindings),
+  then `npm run lint` (ESLint, html-validate, Biome, markdownlint). No corpus needed.
+- **test**: downloads the 1994 MIT text, checks its SHA-256 (cached by hash), builds `corpus.bin` with
+  `ingest -- --input data/raw/pg100.txt --no-dump`, then runs `test:rust` (cargo + wasm-pack), `build:wasm`, Vitest,
+  `npm run build` and Playwright with `PW_CHANNEL=chrome` (GitHub's Ubuntu image has Chrome; locally it's Edge).
+  The Playwright report is uploaded as an artifact when the job fails.
+
+Notes:
+
+- The tests are pinned to the 1994 edition. `ingest` would try gutenberg.org first and get the modern edition, so CI
+  downloads `CORPUS_URL` and checks `CORPUS_SHA256` (both in the workflow's `env`). When switching editions, update
+  both together with the snapshots and the smoke test's numbers.
+- Runs are cancelled when a newer commit is pushed to the same branch or PR; the workflow only has read access.
+- Not verified yet: the repo has no GitHub remote, so the workflow has not run. Before relying on it, push and check
+  the first run (especially the Chrome channel for Playwright, which was not tried locally).
+
 Things to know:
 
 - **Snapshots** (`crates/corpus/tests/snapshots/*.txt`: love, self-, exeunt with and without stage text) depend on the

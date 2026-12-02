@@ -1,0 +1,145 @@
+# CI: the same checks as `npm run check` (see "Change process" in claude/plan.md),
+# split into a lint job and a test job that run in parallel.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same PR or branch cancels the older run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The tests (trie snapshots, smoke-test numbers) are pinned to the 1994 edition from MIT.
+  # `ingest` would try gutenberg.org first and get the modern edition, so CI downloads this
+  # exact file and checks its hash. Update both together when switching editions.
+  CORPUS_URL: https://ocw.mit.edu/ans7870/6/6.006/s08/lecturenotes/files/t8.shakespeare.txt
+  CORPUS_SHA256: c5601d266987ac885ca96522b1b4e439feb7eca39f0fe1111f7342b63b6468f3
+
+jobs:
+  lint:
+    name: Lint (clippy, ESLint, html-validate, Biome, markdownlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - name: Clippy (native and wasm32, warnings are errors)
+        run: npm run lint:rust
+
+      # Type-aware ESLint and tsc need the generated WASM bindings (no corpus needed).
+      - name: Build the WASM package
+        run: npm run build:wasm
+
+      - name: ESLint, html-validate, Biome (CSS), markdownlint
+        run: npm run lint
+
+  test:
+    name: Test (Rust, WASM, Vitest, build, Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - name: Cache the source text
+        id: corpus-cache
+        uses: actions/cache@v4
+        with:
+          path: data/raw/pg100.txt
+          key: corpus-${{ env.CORPUS_SHA256 }}
+
+      - name: Download the 1994 edition
+        if: steps.corpus-cache.outputs.cache-hit != 'true'
+        working-directory: .
+        run: |
+          mkdir -p data/raw
+          curl --location --fail --silent --show-error --retry 3 --connect-timeout 15 --max-time 300 \
+            --output data/raw/pg100.txt "$CORPUS_URL"
+
+      - name: Check the text's hash
+        working-directory: .
+        run: echo "$CORPUS_SHA256  data/raw/pg100.txt" | sha256sum --check
+
+      - name: Build corpus.bin
+        working-directory: .
+        run: cargo run --release -p ingest -- --input data/raw/pg100.txt --no-dump
+
+      - name: Rust and WASM tests
+        run: npm run test:rust
+
+      - name: Build the WASM package
+        run: npm run build:wasm
+
+      - name: Vitest
+        run: npm test
+
+      - name: Production build (tsc + Vite)
+        run: npm run build
+
+      # Playwright uses the installed Microsoft Edge locally; GitHub's Ubuntu image has Google Chrome.
+      - name: Playwright smoke test
+        env:
+          PW_CHANNEL: chrome
+        run: npm run test:e2e
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            web/playwright-report/
+            web/test-results/
+          retention-days: 7
