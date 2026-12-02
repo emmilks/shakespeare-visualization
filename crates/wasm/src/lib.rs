@@ -64,6 +64,16 @@ impl Explorer {
         }
     }
 
+    /// `n` concordance lines spread through the corpus, one per work where possible.
+    pub fn kwic_sample(&self, query: &str, include_stage: bool, n: usize) -> String {
+        match stats::resolve(&self.ix, query, include_stage) {
+            Resolved::Found(q) => stats::kwic_sample(&self.ix, &q, include_stage, n).to_json().to_string(),
+            Resolved::NotFound { query, suggestions, stage_only } => {
+                stats::not_found_json(&query, &suggestions, stage_only).to_string()
+            }
+        }
+    }
+
     /// The focused trie subtree around `query`. Zero for any option means its default.
     pub fn trie_view(
         &self,

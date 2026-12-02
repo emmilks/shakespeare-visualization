@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { table } from "../src/dashboard";
+import { table } from "../src/widgets";
 
 describe("table view", () => {
   it("builds an accessible, escaped table", () => {

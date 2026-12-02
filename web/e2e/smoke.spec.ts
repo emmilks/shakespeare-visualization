@@ -2,24 +2,45 @@ import { expect, test } from "@playwright/test";
 
 // One pass through the main features on the real corpus (1994 edition numbers).
 
-test("search, trie, expand, layouts, dashboard and concordance", async ({ page }) => {
+test("search, trie, expand, layouts and the streamlined dashboard", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  const plotRequests: string[] = [];
+  page.on("request", (r) => /more-stats|observablehq/.test(r.url()) && plotRequests.push(r.url()));
 
   await page.goto("/?w=love");
   const info = page.locator("#info");
-  await expect(info).toContainText("2,039 occurrences");
-  await expect(info).toContainText("rank 65");
+  await expect(info).toHaveText("love · 2,039 occurrences · rank 65 (top 0.23%) · in 38 of 38 works");
 
   // Trie: the target node is drawn and described as text.
   await expect(page.locator("g.node.role-target")).toHaveCount(1);
   await expect(page.locator("#trie-text")).toContainText("Path from the root: l (word) → lo (word) → lov → love (word).");
 
-  // Dashboard tiles and charts (loaded lazily).
-  await expect(page.locator(".tiles")).toContainText("2,039");
-  await expect(page.locator("#p-works .plot svg").last()).toBeVisible();
-  await expect(page.locator("#p-zipf .plot svg").last()).toBeVisible();
+  // Often near, sample lines from five different works, top 10 works.
+  await expect(page.locator(".near .chip").first()).toHaveText("hate");
+  const samples = page.locator("#p-lines .sample");
+  await expect(samples).toHaveCount(5);
+  const where = await page.locator("#p-lines .sample-where").allInnerTexts();
+  expect(new Set(where.map((w) => w.split(/ \d| ·/)[0])).size).toBe(5);
+  await expect(page.locator("#p-works .bar-list li")).toHaveCount(10);
+  await page.getByRole("button", { name: "Show all 38 works" }).click();
+  await expect(page.locator("#p-works .bar-list li")).toHaveCount(38);
+
+  // No tiles, and Observable Plot is not loaded until "More statistics" opens.
+  await expect(page.locator(".tiles")).toHaveCount(0);
+  expect(plotRequests).toEqual([]);
+  await page.locator("#more > summary").click();
+  await expect(page.locator("#more .plot svg").first()).toBeVisible();
+  await expect(page.locator("#more")).toContainText("Who says it");
+  expect(plotRequests.length).toBeGreaterThan(0);
+
+  // All lines, paged.
+  await page.getByRole("button", { name: "Show all 2,039 lines" }).click();
+  const pager = page.locator("#p-lines .pager span").first();
+  await expect(pager).toHaveText("1–20 of 2,039");
+  await page.locator("#p-lines [data-page='1']").first().click();
+  await expect(pager).toHaveText("21–40 of 2,039");
 
   // A "+N" stub opens more branches.
   const stub = page.getByRole("button", { name: /more branches under “lo”/ });
@@ -33,14 +54,8 @@ test("search, trie, expand, layouts, dashboard and concordance", async ({ page }
   await page.getByRole("radio", { name: "Horizontal" }).click();
   await expect(page).toHaveURL(/layout=h/);
 
-  // Concordance paging.
-  const pager = page.locator("#p-kwic .pager span").first();
-  await expect(pager).toHaveText("1–20 of 2,039");
-  await page.locator("#p-kwic [data-page='1']").first().click();
-  await expect(pager).toHaveText("21–40 of 2,039");
-
-  // Clicking a collocate searches it; the back button returns.
-  await page.locator("#p-colloc [data-word='hate']").click();
+  // Clicking a collocate chip searches it; the back button returns.
+  await page.locator(".near [data-word='hate']").click();
   await expect(page).toHaveURL(/w=hate/);
   await expect(info).toContainText("177 occurrences");
   await page.goBack();
@@ -50,6 +65,7 @@ test("search, trie, expand, layouts, dashboard and concordance", async ({ page }
   await page.locator("#q").fill("exeunt");
   await page.locator("#q").press("Enter");
   await expect(info).toContainText("only occurs in speaker names or stage directions");
+  await expect(page.locator("#dash .notice")).toBeVisible();
   await page.getByRole("button", { name: "include stage text" }).click();
   await expect(info).toContainText("1,035 occurrences");
   await expect(page).toHaveURL(/stage=1/);

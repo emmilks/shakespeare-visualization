@@ -98,10 +98,11 @@ npm run dev          # http://localhost:5173
 The page loads `corpus.bin` into the WASM module in a Web Worker (about 0.4 s) and draws the trie around the
 search word. Type a word or prefix (`/` focuses the search box); click a node to search its prefix, or a **+N** stub
 to show hidden branches; drag and scroll to pan and zoom. "Stage text" also counts speaker names and stage directions,
-and the layout toggle switches between a horizontal and a radial tree. Beside the trie (below it on narrow screens),
-the dashboard shows the word's statistics: counts by genre and work, over time and through each play, speakers,
-collocates, related words, its place on the rank–frequency curve, and a paged concordance. Hover a chart for
-details; click a word in the lists to search it. The URL keeps the state:
+and the layout toggle switches between a horizontal and a radial tree. One line above the trie sums
+the search up (occurrences, rank, works). Beside it (below on narrow screens) the dashboard shows the words it is
+often near, five lines from different works (with "Show all lines" for the full, paged concordance) and the works
+that use it most. Speakers, position in the play, use over time and the rank–frequency curve are under
+"More statistics". Click any word to search it. The URL keeps the state:
 `?w=love&stage=0&layout=h`.
 
 In the browser console, `window.api` is the client from `web/src/api.ts`:
@@ -145,7 +146,7 @@ crates/corpus   segmentation, tokenizer, corpus.bin format, index, trie, stats, 
 crates/ingest   CLI: download, run the pipeline, debug dump, write web/public/corpus.bin; stats / complete
 crates/wasm     wasm-bindgen wrapper (Explorer); built into web/src/wasm by wasm-pack
                 examples/hyphens.rs: hyphenated-word report for checking the dash rule
-web/            Vite + TypeScript + D3 / Observable Plot front end: main.ts, trie-chart.ts, dashboard.ts, state.ts, format.ts,
+web/            Vite + TypeScript + D3 / Observable Plot front end: main.ts, trie-chart.ts, dashboard.ts, more-stats.ts, state.ts, format.ts,
                 worker.ts, api.ts, types.ts; test/ (Vitest), e2e/ (Playwright)
 data/raw        downloaded text (git-ignored)
 data/debug      segmentation dump (git-ignored)

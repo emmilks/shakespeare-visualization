@@ -460,6 +460,52 @@ pub fn kwic(ix: &Index, q: &Query, include_stage: bool, offset: usize, limit: us
     Kwic { total: positions.len() as u64, offset: offset as u64, entries }
 }
 
+/// `n` concordance lines spread through the corpus, at most one per work while
+/// enough works contain the query, in reading order (`offset` is 0, `total` is
+/// the number of occurrences). Each line is the middle occurrence of an equal
+/// stretch of the occurrences; when that stretch's work is already used, the
+/// next unused work (in reading order, wrapping around) gives its middle
+/// occurrence instead.
+pub fn kwic_sample(ix: &Index, q: &Query, include_stage: bool, n: usize) -> Kwic {
+    let positions = ix.positions(&q.words, mode(include_stage));
+    let total = positions.len();
+    let n = n.min(total);
+    let work_of = |t: u32| ix.corpus.seg.chunks[ix.corpus.token_chunk[t as usize] as usize].work;
+    // Occurrences come in reading order and works are contiguous, so each
+    // work's occurrences form one run: (work, first index, end index).
+    let mut runs: Vec<(u16, usize, usize)> = Vec::new();
+    for (i, &t) in positions.iter().enumerate() {
+        let w = work_of(t);
+        match runs.last_mut() {
+            Some(r) if r.0 == w => r.2 = i + 1,
+            _ => runs.push((w, i, i + 1)),
+        }
+    }
+    let mut used = vec![false; runs.len()];
+    let mut chosen: Vec<usize> = Vec::with_capacity(n);
+    for k in 0..n {
+        let target = (2 * k + 1) * total / (2 * n);
+        let run = runs.iter().position(|r| r.1 <= target && target < r.2).unwrap_or(0);
+        let free = (0..runs.len()).map(|d| (run + d) % runs.len()).find(|&r| !used[r]);
+        match free {
+            Some(r) => {
+                used[r] = true;
+                chosen.push(if r == run { target } else { (runs[r].1 + runs[r].2 - 1) / 2 });
+            }
+            // Fewer works than lines: repeat works, avoiding repeated lines.
+            None => {
+                if !chosen.contains(&target) {
+                    chosen.push(target);
+                }
+            }
+        }
+    }
+    chosen.sort_unstable();
+    chosen.dedup();
+    let entries = chosen.into_iter().map(|i| kwic_entry(ix, positions[i])).collect();
+    Kwic { total: total as u64, offset: 0, entries }
+}
+
 fn kwic_entry(ix: &Index, t: u32) -> KwicEntry {
     let corpus = &ix.corpus;
     let ci = corpus.token_chunk[t as usize];
@@ -471,11 +517,17 @@ fn kwic_entry(ix: &Index, t: u32) -> KwicEntry {
         .get(t as usize - first_token)
         .map(|sp| (chunk.start as usize + sp.start, chunk.start as usize + sp.end))
         .unwrap_or((0, 0));
+    // Start at the chunk, not the line: the 1994 edition puts the speaker's
+    // name at the start of the line ("Ham. To be…"), and the location already
+    // names the speaker.
+    // Likewise stop at the chunk's end, so a trailing "Exit." stays out.
+    let from = (chunk.start as usize).min(s);
+    let to = (chunk.start as usize + chunk.text.len()).clamp(e, line.len());
     KwicEntry {
         location: location(ix, t),
-        before: line[..s].trim_start().to_string(),
+        before: line[from..s].trim_start().to_string(),
         matched: line[s..e].to_string(),
-        after: line[e..].trim_end().to_string(),
+        after: line[e..to].trim_end().to_string(),
     }
 }
 

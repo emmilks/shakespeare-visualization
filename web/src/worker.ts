@@ -3,7 +3,7 @@
 
 import init, { Explorer } from "./wasm/shakespeare_wasm.js";
 
-type Method = "summary" | "complete" | "stats" | "kwic" | "trie_view" | "expand";
+type Method = "summary" | "complete" | "stats" | "kwic" | "kwic_sample" | "trie_view" | "expand";
 
 export interface Request {
   id: number;

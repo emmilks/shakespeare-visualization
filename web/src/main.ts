@@ -1,8 +1,9 @@
 import "./style.css";
 import { Api } from "./api";
 import { readState, writeState, type AppState, type Layout } from "./state";
-import type { Dashboard } from "./dashboard";
+import { Dashboard } from "./dashboard";
 import { esc, fmt } from "./format";
+import { corpusLine, statsLine, wordButton } from "./summary-line";
 import { describeView, mergeExpansion, TrieChart } from "./trie-chart";
 import type { NotFound, Stats, Summary, TrieNode, TrieView } from "./types";
 
@@ -30,17 +31,12 @@ const chart = new TrieChart($("#chart"), {
   expand: (node) => void expand(node),
 });
 
-// The dashboard (and Observable Plot) loads in its own chunk, after the trie.
-let dashboard: Dashboard | null = null;
-let lastStats: Stats | NotFound | null = null;
-const dashboardReady = import("./dashboard").then(({ Dashboard }) => {
-  dashboard = new Dashboard($("#dash"), api, {
-    search: (word) => {
-      search(word, true);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    },
-  });
-  return dashboard;
+// The dashboard is plain HTML; only its "More statistics" charts load Observable Plot, on demand.
+const dashboard = new Dashboard($("#dash"), api, {
+  search: (word) => {
+    search(word, true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  },
 });
 
 /** Keeps the text version of the trie (also the SVG's description) in step with the drawing. */
@@ -67,8 +63,8 @@ async function update(push: boolean): Promise<void> {
   chart.render(v, state.layout, true);
   describeTrie(v);
   renderInfo(v, s);
-  lastStats = s;
-  dashboard?.show(s, state.stage);
+
+  dashboard.show(s, state.stage);
   writeState(state, push);
   document.title = w.trim() ? `${w.trim()} — Shakespeare Trie Explorer` : "Shakespeare Trie Explorer";
 }
@@ -89,15 +85,10 @@ async function expand(node: TrieNode): Promise<void> {
   describeTrie(view);
 }
 
-function wordButton(w: string): string {
-  return `<button type="button" class="link-button" data-word="${esc(w)}">${esc(w)}</button>`;
-}
-
 function renderInfo(v: TrieView, s: Stats | NotFound | null): void {
   const mode = state.stage ? "all text" : "spoken text";
   if (!s) {
-    const total = summary ? fmt(summary.vocab_size[state.stage ? 1 : 0]) : "";
-    info.innerHTML = `All ${total} words (${mode}). Type a word or prefix, or click a branch.`;
+    info.innerHTML = corpusLine(summary, state.stage);
     return;
   }
   if (!s.found) {
@@ -109,15 +100,7 @@ function renderInfo(v: TrieView, s: Stats | NotFound | null): void {
     info.innerHTML = html;
     return;
   }
-  const words = s.trie.words_with_prefix;
-  if (s.is_word) {
-    const rank = s.rank ? ` · rank ${fmt(s.rank)} of ${fmt(s.vocab_size)}` : "";
-    const ext = words > 1 ? ` · ${fmt(words - 1)} longer word${words === 2 ? "" : "s"} start with it` : "";
-    info.innerHTML = `<b>${esc(s.query)}</b> · ${fmt(s.frequency)} occurrence${s.frequency === 1 ? "" : "s"}${rank} · in ${s.works_containing} of ${summary?.works.length ?? "?"} works${ext}`;
-  } else {
-    const top = s.words.slice(0, 6).map(([w]) => wordButton(w)).join(", ");
-    info.innerHTML = `<b>${esc(s.query)}…</b> · prefix of ${fmt(s.distinct_words)} words · ${fmt(s.frequency)} occurrences · most frequent: ${top}`;
-  }
+  info.innerHTML = statsLine(s, summary?.works.length ?? s.by_work.length);
 }
 
 // --- Controls ---------------------------------------------------------------
@@ -189,11 +172,9 @@ const t0 = performance.now();
 api.ready
   .then(async (load) => {
     summary = await api.summary();
+    dashboard.setSummary(summary);
     console.info("corpus loaded", { totalMs: Math.round(performance.now() - t0), ...load });
     await update(false);
-    const d = await dashboardReady;
-    d.setSummary(summary);
-    d.show(lastStats, state.stage);
   })
   .catch((e: Error) => {
     info.textContent = `Failed to load the corpus: ${e.message}. Run "npm run build:data" in web/ first.`;

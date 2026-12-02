@@ -68,6 +68,11 @@ export class Api {
     return this.call("kwic", query, includeStage, offset, limit);
   }
 
+  /** `n` lines spread through the corpus, one per work where possible. */
+  kwicSample(query: string, includeStage = false, n = 5): Promise<Kwic | NotFound> {
+    return this.call("kwic_sample", query, includeStage, n);
+  }
+
   /** Options left out (or 0) use the Rust defaults. */
   trieView(query: string, includeStage = false, o: TrieViewOptions = {}): Promise<TrieView> {
     return this.call("trie_view", query, includeStage, o.siblings ?? 0, o.depth ?? 0, o.children ?? 0, o.maxNodes ?? 0);

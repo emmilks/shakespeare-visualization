@@ -348,48 +348,12 @@ svg.trie:active {
   color: var(--fg-2);
 }
 
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8.25rem, 1fr));
-  gap: 0.6rem;
-  margin-bottom: 0.4rem;
-}
 
-.tile {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0.55rem 0.75rem;
-}
 
-.tile-label {
-  font-size: 0.8rem;
-  color: var(--fg-2);
-}
 
-.tile-value {
-  font-size: 1.5rem;
-  font-weight: 600;
-  line-height: 1.25;
-}
 
-.tile-value small {
-  font-size: 0.85rem;
-  font-weight: 400;
-  color: var(--fg-2);
-}
 
-.tile-note {
-  font-size: 0.78rem;
-  color: var(--muted);
-}
 
-.firstlast {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--fg-2);
-}
 
 .panel {
   margin-top: 1.4rem;
@@ -401,12 +365,6 @@ svg.trie:active {
   font-weight: 600;
 }
 
-.panel h3 {
-  margin: 0.3rem 0 0.4rem;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--fg-2);
-}
 
 .panel .sub {
   margin: 0.1rem 0 0.5rem;
@@ -430,11 +388,6 @@ svg.trie:active {
 }
 
 /* Plot's own color legend */
-.panel [class$="-swatches"] {
-  font-size: 0.8rem;
-  color: var(--fg-2);
-  margin-bottom: 0.3rem;
-}
 
 .empty {
   color: var(--muted);
@@ -442,17 +395,7 @@ svg.trie:active {
   margin: 0.3rem 0;
 }
 
-.two-col {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: 0.5rem 1.25rem;
-}
 
-.toggle.small {
-  font-size: 0.82rem;
-  color: var(--fg-2);
-  margin-bottom: 0.4rem;
-}
 
 .bar-list {
   list-style: none;
@@ -525,55 +468,156 @@ button.bl-label {
   cursor: default;
 }
 
-.kwic-scroll {
-  overflow-x: auto;
+
+
+
+
+
+
+
+
+/* Often near */
+
+.near {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+  margin-bottom: 0.25rem;
 }
 
-table.kwic {
-  border-collapse: collapse;
-  font-size: 0.84rem;
-  width: 100%;
-}
-
-.kwic th {
-  text-align: left;
+.near h2 {
+  margin: 0;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--fg-2);
-  border-bottom: 1px solid var(--line);
-  padding: 0.25rem 0.4rem;
 }
 
-.kwic td {
-  padding: 0.3rem 0.4rem;
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  font-size: 0.85rem;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.chip:hover {
+  border-color: var(--fg-2);
+}
+
+/* In context */
+
+.samples {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sample {
+  padding: 0.5rem 0 0.55rem;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
-  vertical-align: top;
 }
 
-.kwic .k-before {
-  text-align: right;
+.sample-text {
+  margin: 0;
+  font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  font-size: 1rem;
+  line-height: 1.45;
 }
 
-.kwic .k-match {
-  white-space: nowrap;
-}
-
-.kwic .k-where {
+.sample-where {
+  margin: 0.15rem 0 0;
   font-size: 0.78rem;
   color: var(--fg-2);
-  min-width: 9rem;
 }
 
-.k-speaker {
+.sample-where .speaker {
   font-variant: small-caps;
-  color: var(--muted);
 }
 
-.kwic mark {
+.sample-where .line-no {
+  color: var(--muted);
+  margin-left: 0.3rem;
+}
+
+.sample mark {
   background: var(--mark-bg);
   color: inherit;
   font-weight: 600;
   padding: 0 0.15em;
   border-radius: 3px;
+}
+
+.text-button {
+  margin-top: 0.5rem;
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--descendant);
+  font-size: 0.88rem;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+/* Where it's used */
+
+.genre-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.9rem;
+  margin: 0 0 0.4rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.78rem;
+  color: var(--fg-2);
+}
+
+.genre-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.genre-legend .swatch {
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 2px;
+}
+
+/* More statistics */
+
+details.more {
+  margin-top: 1.6rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.6rem;
+}
+
+details.more > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.more-body .panel:first-of-type {
+  margin-top: 0.9rem;
+}
+
+.rate {
+  margin: 0.6rem 0 0;
+  font-size: 0.88rem;
+}
+
+.muted {
+  color: var(--muted);
 }
 
 @media (max-width: 600px) {
@@ -674,7 +718,7 @@ table.data .num {
   .swatch {
     forced-color-adjust: none;
   }
-  .kwic mark {
+  .sample mark {
     color: HighlightText;
   }
 }

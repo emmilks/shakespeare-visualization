@@ -2,22 +2,22 @@
 
 ## Handoff: where to pick up
 
-**Phases 1–7 are done.** The explorer is feature-complete for local use. What remains is in "Later" below (switching to the modern edition before publishing, a static-host build, optional speaker-name mapping).
+**Phases 1–8 are done.** Phase 8 (2026-12-01) replaced the crowded Phase 6 dashboard with one summary line, "Often near" chips, five sample lines, the top 10 works and a closed "More statistics" area (see the Phase 8 section). What remains is in "Later" (switching to the modern edition before publishing, a static-host build, optional speaker-name mapping).
 
 To check everything still works:
 
-1. `cargo test` — 73 tests (corpus unit tests, fixtures, `real_corpus.rs` snapshots on `web/public/corpus.bin`, and the `Explorer` tests natively).
-2. `wasm-pack test --node crates/wasm` — the same `Explorer` tests as WebAssembly, plus the bad-bytes error (5 tests).
+1. `cargo test` — 75 tests (corpus unit tests, fixtures, `real_corpus.rs` snapshots on `web/public/corpus.bin`, and the `Explorer` tests natively).
+2. `wasm-pack test --node crates/wasm` — the same `Explorer` tests as WebAssembly, plus the bad-bytes error (6 tests).
 3. `cd web && npm install && npm run build:data` — rebuilds `corpus.bin` and `src/wasm/`.
-4. `npm test` — 15 Vitest unit tests (`web/test/`).
+4. `npm test` — 21 Vitest unit tests (`web/test/`).
 5. `npm run test:e2e` — 2 Playwright smoke tests in the installed Microsoft Edge (`PW_CHANNEL=chrome` for Chrome); starts or reuses the dev server.
 6. `npm run build` — tsc + Vite.
 
 Things to know:
 
 - **Snapshots** (`crates/corpus/tests/snapshots/*.txt`: love, self-, exeunt with and without stage text) depend on the edition and on `view.rs`. After an intended change, run `UPDATE_SNAPSHOTS=1 cargo test -p corpus --test real_corpus` and review the diff. The real-corpus tests print "skipped" and pass when `corpus.bin` is missing.
-- **Bundle**: the dashboard (and Observable Plot) is a separate chunk loaded with `import()` after the trie draws: first-load JS is 84 KB (30 KB gzipped), the dashboard chunk 254 KB (86 KB gzipped), the `.wasm` 234 KB (106 KB gzipped). Switching to modular d3 imports was not done: d3 is already tree-shaken (`sideEffects: false`) and most of the weight is Plot itself.
-- **Accessibility**: "Trie as text" in the legend row (`describeView` in `trie-chart.ts`; it is also the SVG's `aria-describedby`): path, word count, top continuations, nearest neighboring branches. Trie nodes are in pre-order in the DOM, so Tab follows the tree. Genre, work and position charts have a "Show as table" view (`table()` in `dashboard.ts`), which also covers the light-mode contrast warning for the genre colors. A `forced-colors` block maps the tokens to system colors. **Not verified**: forced-colors mode itself (the browser tools here cannot emulate it); check it on Windows with a contrast theme.
+- **Bundle**: the page (trie + dashboard, plain HTML) is 91 KB of JS (33 KB gzipped); Observable Plot lives only in the `more-stats` chunk (244 KB, 83 KB gzipped), loaded the first time "More statistics" is opened (its open state is remembered for the session in `sessionStorage`); the `.wasm` is 234 KB (106 KB gzipped). Switching to modular d3 imports was not done: d3 is already tree-shaken (`sideEffects: false`) and most of the weight is Plot itself.
+- **Accessibility**: "Trie as text" in the legend row (`describeView` in `trie-chart.ts`; it is also the SVG's `aria-describedby`): path, word count, top continuations, nearest neighboring branches. Trie nodes are in pre-order in the DOM, so Tab follows the tree. The position chart has a "Show as table" view (`table()` in `widgets.ts`); the works list is plain HTML with visible names and values, which covers the light-mode contrast warning for the genre colors. A `forced-colors` block maps the tokens to system colors. **Not verified**: forced-colors mode itself (the browser tools here cannot emulate it); check it on Windows with a contrast theme.
 - **Trie polish done**: radial levels are pushed out by one 60 px ring so the first levels have more room; in horizontal mode the letters of open nodes sit above-left of the node, off the incoming link.
 - **Shared formatting** lives in `web/src/format.ts` (`fmt`, `plural`, `esc`, `place`, `clip`…).
 - The repo is not under git yet (`git init` if wanted). `.gitignore` already covers generated files and Playwright output.
@@ -27,6 +27,7 @@ Things to know:
 - Phase 5: the trie view works in both layouts, with search, autocomplete, the stage toggle, "+N" expansion and URL state; production build 70 KB JS (25 KB gzipped) + 234 KB WASM (106 KB gzipped).
 - Phase 6: the dashboard (tiles, five Plot charts, three bar lists, paged concordance) sits beside the trie on wide screens and below it on narrow ones; JS bundle 333 KB (113 KB gzipped).
 - Phase 7: 73 Rust tests (incl. real-corpus snapshots), 5 WASM tests, 15 Vitest tests, 2 Playwright smoke tests; dashboard lazy-loaded (first-load JS 84 KB); trie text version, chart tables, forced-colors styles; radial spacing and label placement fixed.
+- Phase 8: streamlined dashboard; new `kwic_sample` (lines spread over different works); concordance lines now start and end with the speech itself (no inline speaker names or trailing "Exit."); 75 Rust, 6 WASM, 21 Vitest, 2 Playwright tests.
 - Next: see "Later" (modern edition before publishing, static hosting).
 
 ## Decisions so far
@@ -41,6 +42,7 @@ Things to know:
 | Search input | A counted word → word stats; otherwise a prefix → stats over all words under it; otherwise "did you mean" (edit distance, adjacent swaps count as one edit) plus a note when the word only occurs in stage text |
 | Hosting | Local only for now; deployment later (static files) |
 | Frontend | Vanilla TypeScript + Vite + D3 (+ Observable Plot) |
+| Dashboard (Phase 8) | Answers "how common, what does it travel with, show me the lines, where is it used". Visible: summary line, "Often near" chips, sample lines, top-10 works. Everything else in one closed "More statistics" area. The CLI keeps reporting every statistic |
 | Trie layout | Horizontal (default) and radial, with a toggle |
 | Source text | gutenberg.org first, the MIT OpenCourseWare copy (1994 edition) as fallback; currently the **MIT copy** |
 | Editions | Both supported. The 1994 edition has 38 works (no Pericles, Two Noble Kinsmen, Venus and Adonis, Lucrece, Passionate Pilgrim, Phoenix and the Turtle) and allows personal, non-commercial use only → **switch to the modern edition before publishing** (`cargo run -p ingest -- --refresh`) |
@@ -62,7 +64,8 @@ crates/corpus/src   segment.rs tokenize.rs works.rs normalize.rs corpus.rs
 crates/corpus/tests segment_fixture.rs (modern) segment_1994.rs index_stats.rs + fixtures
 crates/ingest/src   main.rs download.rs report.rs stats_cmd.rs   (examples/hyphens.rs)
 crates/wasm/src     lib.rs (Explorer: JSON-string exports)
-web/src             main.ts state.ts format.ts trie-chart.ts dashboard.ts worker.ts api.ts types.ts style.css; wasm/ generated
+web/src             main.ts state.ts format.ts summary-line.ts trie-chart.ts dashboard.ts more-stats.ts widgets.ts
+                    worker.ts api.ts types.ts style.css; wasm/ generated
 web/test, web/e2e    Vitest unit tests, Playwright smoke test
 crates/corpus/tests/snapshots  trie-view snapshots (real corpus)
 web/public          corpus.bin generated
@@ -145,6 +148,56 @@ claude/plan.md      this file
 ## Phase 7 — Testing, performance, polish (done)
 Trie-view snapshot tests, `wasm-bindgen-test`, Vitest, a Playwright smoke test, and accessibility (keyboard search, ARIA labels, a text fallback for the trie path).
 
+## Phase 8 — Streamlined dashboard (done)
+
+Agreed with the user (2026-12-01): combine "where + in context" with "word relationships", show few numbers, let the lines and the trie do the talking.
+
+### What the reader sees (top to bottom, right of the trie)
+
+1. **Summary line** — one sentence, no tiles: `love · 2,039 occurrences · rank 65 (top 0.23%) · in 38 of 38 works`, plus "only in *Hamlet*" or "occurs once" when true. For a prefix: `lov… · 54 words · 2,612 occurrences · most often love, loves, lov'd`. This is the existing info line above the trie, extended; the dashboard does not repeat it.
+2. **Often near** — one row of 6–8 collocate chips (function words excluded), each a button that searches the word: `Often near: hate · dear · dearly · true · …`. Hidden when there are none.
+3. **Sample lines** — 5 lines from *different* works, spread across the corpus, match highlighted, each with `Work act.scene · SPEAKER`. Below: **Show all 2,039 lines**, which expands the full paged concordance (20 per page) in place.
+4. **Where it's used** — the 10 works with the highest rate per 10,000 words, as an HTML bar list: work name, bar colored by genre, count. A one-line genre legend above it. **Show all 38 works** expands the list. The separate genre chart and the by-work Plot chart go away.
+5. **More statistics** — one `<details>`, closed by default, holding:
+   - Speakers: top 10 by count (the by-rate list is dropped).
+   - Position in the play (histogram, with its table view).
+   - Over time (rate by year of composition).
+   - Rank–frequency curve with the word marked, plus per-million rate and dispersion (DP) as a sentence.
+
+### Removed from the page (still computed; the CLI still prints them)
+
+The four KPI tiles, first/last occurrence, the genre chart, speakers by rate, the collocate bar list and its function-word toggle, the "words starting with" list (the trie shows it), and the always-visible full concordance.
+
+### Empty or not-found searches
+
+No overview panels: one line of corpus totals (`813,923 words · 28,107 distinct · 38 works`) and the did-you-mean links that already exist in the info line.
+
+### Implementation notes
+
+- **Sample lines need a new query**: `stats::kwic_sample(ix, q, include_stage, n)` in `corpus` picks `n` occurrences evenly spaced through the corpus, at most one per work while enough works remain (taking the first occurrence in each chosen work's stretch). Unit-test it on the fixtures; export it as `Explorer.kwic_sample(query, stage, n)` and `api.kwicSample`. (The first page of the normal concordance is all Sonnets, which is why a plain `kwic(0, 5)` won't do.)
+- **Lighter page**: with the by-work chart now plain HTML, Observable Plot is only needed inside "More statistics". Load the Plot-based part with `import()` the first time the area is opened (and remember the open state for the session), so most visits never download it.
+- Keep the genre palette (`--series-1…5`) for the by-work bars; text stays in text colors.
+- `dashboard.ts` shrinks: remove `tiles`, `genreChart`, `worksChart`, `collocates` bar list, `loadWords`; split the Plot charts into `more-stats.ts`.
+- Info line (`renderInfo` in `main.ts`): add top %, hapax / unique-work flags, and the prefix wording above.
+
+### As built
+
+- Files: `summary-line.ts` (the line above the trie), `dashboard.ts` (chips, lines, works; no Plot), `more-stats.ts` (lazy, Plot), `widgets.ts` (bar list, table, panel). `main.ts` imports the dashboard statically again.
+- `stats::kwic_sample` and `Explorer.kwic_sample` as planned. While checking the sample lines, two fixes in `kwic_entry` (CLI too): `before` starts at the chunk (the 1994 edition prints the speaker's name at the start of the line) and `after` ends at the chunk (no trailing stage direction such as "Exit.").
+- Work bars show the rate per 10,000 words as the value and "N times" under the name; the tooltip has title, genre and year.
+- Empty and not-found searches: the dashboard shows one sentence explaining what will appear; the info line carries corpus totals or the did-you-mean links.
+
+### Task list (done)
+
+1. `kwic_sample` in Rust + tests; `Explorer` export + WASM test; `api.ts`/`types.ts`.
+2. Summary line changes in `main.ts`.
+3. New `dashboard.ts`: Often near, Sample lines (+ Show all → paged concordance), Where it's used (top 10 + Show all 38).
+4. `more-stats.ts`: speakers, position, over time, rank–frequency + DP/per-million sentence, loaded on first open.
+5. Empty / not-found state.
+6. CSS: remove the tile and panel styles that are no longer used; chip and sample-line styles; check both themes and 375 px width.
+7. Tests: update the Playwright smoke test (no tiles; sample lines; Show all lines paging; collocate chip click; More statistics opens and draws); Vitest for anything pure that moves (e.g. the by-work top-10 selection).
+8. Update README ("Run the explorer") and this plan.
+
 ## Milestones
 0. Toolchain — done
 1. Corpus segmented — done
@@ -153,6 +206,7 @@ Trie-view snapshot tests, `wasm-bindgen-test`, Vitest, a Playwright smoke test, 
 4. Trie view, both layouts (Phase 5) — done
 5. Dashboard (Phase 6) — done
 6. Hardening (Phase 7) — done
+7. Streamlined dashboard (Phase 8) — done
 
 ## Later
 - Switch to the modern Gutenberg edition before deploying; set up a static-host build workflow.

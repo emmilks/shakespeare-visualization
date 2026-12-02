@@ -124,6 +124,33 @@ fn kwic_highlights_the_word() {
 }
 
 #[test]
+fn kwic_sample_spreads_over_works() {
+    for ix in indexes() {
+        for stage in [false, true] {
+            let q = found(&ix, "the", stage);
+            let all = stats::kwic(&ix, &q, stage, 0, 100_000);
+            let works: std::collections::BTreeSet<u16> = all.entries.iter().map(|e| e.location.work).collect();
+            for n in [1, 3, 5, works.len(), works.len() + 2] {
+                let k = stats::kwic_sample(&ix, &q, stage, n);
+                assert_eq!(k.total, all.total);
+                assert_eq!(k.entries.len(), n.min(all.entries.len()), "n={n}");
+                let lines: Vec<u32> = k.entries.iter().map(|e| e.location.line_number).collect();
+                assert!(lines.windows(2).all(|w| w[0] <= w[1]), "reading order: {lines:?}");
+                let sample_works: std::collections::BTreeSet<u16> = k.entries.iter().map(|e| e.location.work).collect();
+                assert_eq!(sample_works.len(), n.min(works.len()), "one line per work while works remain (n={n})");
+                for e in &k.entries {
+                    assert_eq!(tokenize(&e.matched), vec!["the".to_string()]);
+                }
+            }
+        }
+        // A word that occurs once gives one line.
+        let rare = ix.counts[0].iter().position(|&c| c == 1).unwrap();
+        let q = found(&ix, &ix.corpus.vocab[rare], false);
+        assert_eq!(stats::kwic_sample(&ix, &q, false, 5).entries.len(), 1);
+    }
+}
+
+#[test]
 fn not_found_suggests_and_explains() {
     let ixs = indexes();
     let ix = &ixs[1]; // 1994 sample

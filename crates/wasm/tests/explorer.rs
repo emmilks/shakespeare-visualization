@@ -44,6 +44,15 @@ fn kwic_pages() {
 }
 
 #[test]
+fn kwic_sample_lines() {
+    let ex = explorer();
+    let k = ex.kwic_sample("the", false, 3);
+    assert!(k.starts_with("{\"total\":"), "{k}");
+    assert_eq!(k.matches("\"matched\":").count(), 3, "{k}");
+    assert!(ex.kwic_sample("qzx", false, 3).starts_with("{\"found\":false"));
+}
+
+#[test]
 fn complete_and_trie_view() {
     let ex = explorer();
     let c = ex.complete("lo", 3, false);
