@@ -31,6 +31,7 @@ const ROW = 18; // px between neighboring rows (horizontal layout)
 const COL = 64; // px between trie levels (horizontal layout)
 const DURATION = 450;
 const RADIAL_OFFSET = 60; // px added to every non-root ring in radial mode
+const TARGET_ROOM = 2; // separation factor next to the target and its parent
 
 const isStub = (d: Datum): d is Stub => "stub" in d;
 const keyOf = (d: Datum): string => (isStub(d) ? d.key : String(d.id));
@@ -137,12 +138,19 @@ export class TrieChart {
       return kids;
     });
 
+    // The target shows its whole word in a larger bold label beside its node, reaching into
+    // the rows of its neighbors and of its parent's neighbors; give those rows extra room.
+    const isTarget = (n: d3.HierarchyNode<Datum>) => !isStub(n.data) && n.data.id === view.target;
+    const nearTarget = (n: d3.HierarchyNode<Datum>) => isTarget(n) || (n.children?.some(isTarget) ?? false);
+    const room = (a: d3.HierarchyNode<Datum>, b: d3.HierarchyNode<Datum>) =>
+      nearTarget(a) || nearTarget(b) ? TARGET_ROOM : 1;
+
     let tree: Node;
     if (layout === "h") {
       tree = d3
         .tree<Datum>()
         .nodeSize([ROW, COL])
-        .separation((a, b) => (a.parent === b.parent ? 1 : 1.3))(root);
+        .separation((a, b) => (a.parent === b.parent ? 1 : 1.3) * room(a, b))(root);
     } else {
       const depth = Math.max(1, root.height);
       const leaves = root.leaves().length;
@@ -150,7 +158,7 @@ export class TrieChart {
       tree = d3
         .tree<Datum>()
         .size([2 * Math.PI, depth * step])
-        .separation((a, b) => (a.parent === b.parent ? 1 : 2) / Math.max(1, a.depth))(root);
+        .separation((a, b) => ((a.parent === b.parent ? 1 : 2) * room(a, b)) / Math.max(1, a.depth))(root);
     }
 
     if (layout === "r") {
@@ -158,6 +166,22 @@ export class TrieChart {
       tree.each((n) => {
         if (n.depth) n.y += RADIAL_OFFSET;
       });
+      // Leaf labels stack along the arcs; if neighboring leaves are closer than a line of
+      // text, push every ring outward (by one factor, so the shape is kept).
+      const spread = radialSpread(tree);
+      tree.each((n) => {
+        n.y *= spread;
+      });
+      // Turn the tree so the target points right (3 o'clock): its label is then
+      // horizontal and reads left to right, whatever the word.
+      const target = tree.descendants().find(isTarget);
+      if (target && target.depth > 0) {
+        const turn = Math.PI / 2 - target.x;
+        const tau = 2 * Math.PI;
+        tree.each((n) => {
+          n.x = (((n.x + turn) % tau) + tau) % tau;
+        });
+      }
     }
     const nodes: Node[] = [];
     tree.eachBefore((n) => void nodes.push(n));
@@ -285,6 +309,28 @@ export class TrieChart {
   }
 }
 
+const LEAF_GAP = 13; // px of arc wanted between neighboring leaves in radial mode (about one label line)
+const MAX_SPREAD = 2.5;
+
+/**
+ * How much to scale the radial layout's radii so that most neighboring leaves are at
+ * least LEAF_GAP apart along their arcs. Uses the 10th-percentile gap, so a single
+ * tight pair doesn't blow up the whole tree; capped at MAX_SPREAD.
+ */
+export function radialSpread<T>(tree: d3.HierarchyPointNode<T>): number {
+  const leaves = tree.leaves().sort((a, b) => a.x - b.x);
+  const gaps: number[] = [];
+  for (let i = 1; i < leaves.length; i++) {
+    const a = leaves[i - 1];
+    const b = leaves[i];
+    gaps.push((b.x - a.x) * Math.min(a.y, b.y));
+  }
+  if (gaps.length < 2) return 1;
+  gaps.sort((a, b) => a - b);
+  const low = gaps[Math.floor(gaps.length * 0.1)];
+  return low > 0 && low < LEAF_GAP ? Math.min(MAX_SPREAD, LEAF_GAP / low) : 1;
+}
+
 /** Puts a node's label beside it, outward for leaves and stubs, inward otherwise; upright in radial mode. */
 function placeLabel(text: d3.Selection<SVGTextElement, Node, null, undefined>, n: Node, layout: Layout): void {
   const r = radius(n.data) + (isStub(n.data) ? 3 : 4);
@@ -303,11 +349,12 @@ function placeLabel(text: d3.Selection<SVGTextElement, Node, null, undefined>, n
   const angle = (n.x * 180) / Math.PI - 90;
   const left = n.x > Math.PI;
   const sign = outward !== left ? 1 : -1;
+  // As in the horizontal layout, labels of open nodes sit beside the incoming link, not on it.
   text
     .attr("transform", `rotate(${round(left ? angle + 180 : angle)})`)
-    .attr("y", 0)
-    .attr("x", sign * r)
-    .attr("dy", "0.32em")
+    .attr("y", outward ? 0 : -(r - 1))
+    .attr("x", sign * (outward ? r : r - 2))
+    .attr("dy", outward ? "0.32em" : "0")
     .attr("text-anchor", sign > 0 ? "start" : "end");
 }
 

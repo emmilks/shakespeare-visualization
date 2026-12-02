@@ -30,7 +30,7 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
    - `npm run test:rust`: `cargo test --workspace` (75 tests, including the real-corpus snapshots on
      `web/public/corpus.bin`) and `wasm-pack test --node` (6 tests).
    - `npm run build:wasm`, so the browser runs the current Rust code.
-   - `npm test`: 21 Vitest unit tests.
+   - `npm test`: 25 Vitest unit tests.
    - `npm run build`: tsc + Vite.
    - `npm run test:e2e`: 2 Playwright smoke tests in the installed Microsoft Edge (`PW_CHANNEL=chrome` for Chrome); it
      starts or reuses the dev server.
@@ -235,6 +235,17 @@ claude/plan.md      this file
 - Clicking a word node searches for it; clicking a "+N more" stub calls `expand`.
 - Horizontal / radial toggle, kept in the URL as `layout=h|r`. In radial mode, labels flip on the left half so they stay
   upright.
+- Later fixes (2026-12-01):
+  - Radial mode turns the whole tree so the target points right (3 o'clock), so the search word always reads left to
+    right; the path from the root comes in from the left.
+  - The target's label is its whole word in a larger bold font, which used to overlap neighbors (e.g. "goddess" over
+    "godden" in horizontal mode). The tree layout now gives the target and its parent twice the usual separation from
+    their neighbors (`TARGET_ROOM`).
+  - Radial mode scales all radii by one factor when neighboring leaves are closer than a label line along the arc
+    (`radialSpread`: 10th-percentile gap, at least 13 px, factor capped at 2.5); letters of open nodes sit beside the
+    incoming link, as in horizontal mode.
+  - Checked by measuring the rotated label rectangles for 12 words in both layouts: no label overlaps the target; no
+    overlaps at all except radial "a" (about 200 nodes around a one-letter search, where the 2.5 cap is reached).
 
 ## Phase 6 — Dashboard (done)
 
