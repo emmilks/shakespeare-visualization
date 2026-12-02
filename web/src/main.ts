@@ -18,9 +18,7 @@ const datalist = $<HTMLDataListElement>("#completions");
 const stageBox = $<HTMLInputElement>("#stage");
 const info = $<HTMLElement>("#info");
 const trieText = $<HTMLElement>("#trie-text");
-const layoutButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-layout]")];
-
-
+const layoutRadios = [...document.querySelectorAll<HTMLInputElement>("input[name='layout']")];
 let state: AppState = readState();
 let view: TrieView | null = null;
 let summary: Summary | null = null;
@@ -47,7 +45,7 @@ function describeTrie(v: TrieView): void {
 function syncControls(): void {
   if (document.activeElement !== input) input.value = state.w;
   stageBox.checked = state.stage;
-  for (const b of layoutButtons) b.setAttribute("aria-checked", String(b.dataset.layout === state.layout));
+  for (const r of layoutRadios) r.checked = r.value === state.layout;
 }
 
 /** Fetches the trie view and stats for the current state and draws them. */
@@ -129,9 +127,10 @@ stageBox.addEventListener("change", () => {
   void update(true);
 });
 
-for (const b of layoutButtons) {
-  b.addEventListener("click", () => {
-    state = { ...state, layout: b.dataset.layout as Layout };
+for (const r of layoutRadios) {
+  r.addEventListener("change", () => {
+    if (!r.checked) return;
+    state = { ...state, layout: r.value as Layout };
     syncControls();
     if (view) chart.render(view, state.layout, true);
     writeState(state, true);

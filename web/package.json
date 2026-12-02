@@ -12,9 +12,13 @@
     "build:wasm": "wasm-pack build ../crates/wasm --target web --out-dir ../../web/src/wasm --release",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "lint": "eslint .",
-    "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings && cargo clippy -p shakespeare-wasm --all-targets --target wasm32-unknown-unknown -- -D warnings",
     "test:rust": "cargo test --workspace && wasm-pack test --node ../crates/wasm",
+    "lint": "npm run lint:ts && npm run lint:html && npm run lint:css && npm run lint:md",
+    "lint:ts": "eslint .",
+    "lint:html": "html-validate index.html",
+    "lint:css": "biome lint",
+    "lint:md": "cd .. && markdownlint-cli2",
+    "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings && cargo clippy -p shakespeare-wasm --all-targets --target wasm32-unknown-unknown -- -D warnings",
     "check": "npm run lint:rust && npm run lint && npm run test:rust && npm run build:wasm && npm test && npm run build && npm run test:e2e"
   },
   "dependencies": {
@@ -22,12 +26,15 @@
     "d3": "^7.9.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
     "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.65.1",
     "@types/d3": "^7.4.3",
     "eslint": "^9.39.5",
     "globals": "^16.5.0",
+    "html-validate": "^10.17.1",
     "jsdom": "^27.4.0",
+    "markdownlint-cli2": "^0.24.2",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.74.0",
     "vite": "^7.1.0",

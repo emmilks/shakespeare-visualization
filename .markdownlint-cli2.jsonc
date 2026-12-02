@@ -1,0 +1,18 @@
+// markdownlint-cli2: the project's own Markdown (run `npm run lint:md` from web/).
+{
+  "globs": ["**/*.md"],
+  "ignores": [
+    "**/node_modules/**",
+    "target/**",
+    "data/**",
+    "web/dist/**",
+    "web/src/wasm/**",
+    "web/test-results/**",
+    "web/playwright-report/**"
+  ],
+  "config": {
+    "default": true,
+    // The README already wraps at 120; tables and code blocks can't wrap.
+    "MD013": { "line_length": 120, "tables": false, "code_blocks": false }
+  }
+}

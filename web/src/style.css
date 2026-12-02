@@ -124,27 +124,52 @@ button {
   cursor: pointer;
 }
 
+/* Layout switch: native radio buttons styled as a segmented control. The input
+   covers its label (invisible but clickable and focusable). */
 .segmented {
   display: inline-flex;
+  margin: 0;
+  padding: 0;
+  border: none;
 }
 
-.segmented button {
-  border-radius: 0;
+.segmented label {
+  position: relative;
+  font-size: 0.9rem;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
 }
 
-.segmented button:first-child {
+.segmented label:first-of-type {
   border-radius: 6px 0 0 6px;
 }
 
-.segmented button:last-child {
+.segmented label:last-of-type {
   border-radius: 0 6px 6px 0;
   border-left: none;
 }
 
-.segmented button[aria-checked="true"] {
+.segmented input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented label:has(input:checked) {
   background: var(--fg);
   color: var(--bg);
   border-color: var(--fg);
+}
+
+.segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--target);
+  outline-offset: 2px;
 }
 
 :focus-visible {
@@ -348,13 +373,6 @@ svg.trie:active {
   color: var(--fg-2);
 }
 
-
-
-
-
-
-
-
 .panel {
   margin-top: 1.4rem;
 }
@@ -364,7 +382,6 @@ svg.trie:active {
   font-size: 1rem;
   font-weight: 600;
 }
-
 
 .panel .sub {
   margin: 0.1rem 0 0.5rem;
@@ -394,8 +411,6 @@ svg.trie:active {
   font-size: 0.88rem;
   margin: 0.3rem 0;
 }
-
-
 
 .bar-list {
   list-style: none;
@@ -467,14 +482,6 @@ button.bl-label {
   opacity: 0.4;
   cursor: default;
 }
-
-
-
-
-
-
-
-
 
 /* Often near */
 
@@ -593,6 +600,15 @@ button.bl-label {
   border-radius: 2px;
 }
 
+/* Disclosure summaries ("Show as table", "Trie as text"); before details.more > summary,
+   which is more specific. */
+
+.table-view summary,
+.trie-text summary {
+  cursor: pointer;
+  color: var(--fg-2);
+}
+
 /* More statistics */
 
 details.more {
@@ -634,12 +650,6 @@ details.more > summary {
 .table-view {
   margin-top: 0.3rem;
   font-size: 0.82rem;
-}
-
-.table-view summary,
-.trie-text summary {
-  cursor: pointer;
-  color: var(--fg-2);
 }
 
 .table-scroll {

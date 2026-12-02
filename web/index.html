@@ -1,10 +1,10 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Shakespeare Trie Explorer</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   </head>
   <body>
     <header class="toolbar">
@@ -12,37 +12,40 @@
       <form id="search" class="controls" role="search" autocomplete="off">
         <label class="search">
           <span class="visually-hidden">Word or prefix</span>
-          <input id="q" type="search" list="completions" placeholder="Search a word or prefix  ( / )" spellcheck="false" />
+          <input id="q" type="search" list="completions" placeholder="Search a word or prefix  ( / )" spellcheck="false">
           <datalist id="completions"></datalist>
         </label>
+        <button type="submit">Search</button>
         <label class="toggle" title="Also count speaker names and stage directions">
-          <input id="stage" type="checkbox" /> Stage text
+          <input id="stage" type="checkbox"> Stage text
         </label>
-        <div class="segmented" role="radiogroup" aria-label="Trie layout">
-          <button type="button" data-layout="h" role="radio">Horizontal</button>
-          <button type="button" data-layout="r" role="radio">Radial</button>
-        </div>
+        <fieldset class="segmented">
+          <legend class="visually-hidden">Trie layout</legend>
+          <label><input type="radio" name="layout" value="h"> Horizontal</label>
+          <label><input type="radio" name="layout" value="r"> Radial</label>
+        </fieldset>
         <button type="button" id="fit" title="Zoom to the whole tree">Fit</button>
       </form>
     </header>
     <main id="app">
       <section class="viz" aria-label="Trie">
-      <p id="info" class="info" aria-live="polite">Loading corpus…</p>
-      <div id="chart" class="chart"></div>
-      <ul class="legend" aria-label="Legend">
-        <li><span class="swatch role-target"></span>search</li>
-        <li><span class="swatch role-path"></span>path from the root</li>
-        <li><span class="swatch role-descendant"></span>words that continue it</li>
-        <li><span class="swatch role-sibling"></span>neighboring branches</li>
-        <li><span class="swatch ring"></span>complete word</li>
-        <li>size = occurrences under the node · <b>+N</b> = hidden branches (click to open)</li>
-        <li>
-          <details class="trie-text">
-            <summary>Trie as text</summary>
-            <div id="trie-text"></div>
-          </details>
-        </li>
-      </ul>
+        <p id="info" class="info" aria-live="polite">Loading corpus…</p>
+        <div id="chart" class="chart"></div>
+        <h2 class="visually-hidden">Legend</h2>
+        <ul class="legend">
+          <li><span class="swatch role-target"></span>search</li>
+          <li><span class="swatch role-path"></span>path from the root</li>
+          <li><span class="swatch role-descendant"></span>words that continue it</li>
+          <li><span class="swatch role-sibling"></span>neighboring branches</li>
+          <li><span class="swatch ring"></span>complete word</li>
+          <li>size = occurrences under the node · <b>+N</b> = hidden branches (click to open)</li>
+          <li>
+            <details class="trie-text">
+              <summary>Trie as text</summary>
+              <div id="trie-text"></div>
+            </details>
+          </li>
+        </ul>
       </section>
       <section id="dash" class="dash" aria-label="Statistics"></section>
     </main>

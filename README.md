@@ -7,7 +7,7 @@ Rust, compiled to WASM so everything runs in the browser.
 ## Status
 
 | Phase | What | State |
-|---|---|---|
+| --- | --- | --- |
 | 1 | Download and split the text into works, acts, scenes, speakers, stage directions | done |
 | 2 | Tokenizer (elisions, hyphenated words kept whole) | done |
 | 3 | Index, trie, stats; `corpus.bin`; `stats` command | done |
@@ -39,10 +39,10 @@ If every download fails, save the text by hand as `data/raw/pg100.txt`.
 `data/raw/pg100.source.txt`. The two sources are different editions, and both are supported:
 
 | | Modern Gutenberg edition | 1994 World Library edition (MIT copy) |
-|---|---|---|
+| --- | --- | --- |
 | Works | 44: all plays, sonnets and poems | 38: 36 plays, the Sonnets, A Lover's Complaint |
 | Missing | — | Pericles, The Two Noble Kinsmen, Venus and Adonis, The Rape of Lucrece, The Passionate Pilgrim, The Phoenix and the Turtle |
-| Layout | speaker on its own line, `[_Exit._]` | `  NAME. speech` inline, right-aligned `Exit`, abbreviations like `Ham.` |
+| Layout | speaker on its own line, `[_Exit._]` | indented `NAME. speech` inline, right-aligned `Exit`, abbreviations like `Ham.` |
 | Terms | public domain | the repeated notice allows personal, non-commercial use only |
 
 The 1994 edition is fine for local use. Before publishing the app, switch to the modern edition
@@ -77,7 +77,8 @@ cargo run --release -p ingest -- complete self-        # most frequent words sta
 What `stats` reports:
 
 - **Occurrences**: count, rate per million words, frequency rank and top-% of the vocabulary.
-- **Spread**: works it appears in; Gries' DP dispersion (0 = spread like the corpus, 1 = concentrated); unique-to-one-work
+- **Spread**: works it appears in; Gries' DP dispersion (0 = spread like the corpus, 1 = concentrated);
+  unique-to-one-work
   and hapax (occurs once) flags; first and last occurrence.
 - **Trie**: depth, how many words start with it, longest extension, sibling branches, share of its parent prefix.
 - **By genre / by work**: counts and rates per 10,000 words (works carry approximate composition years for a timeline).
@@ -88,7 +89,7 @@ What `stats` reports:
 
 ## Run the explorer
 
-```
+```powershell
 cd web
 npm install
 npm run build:data   # ingest (corpus.bin) + wasm-pack build (web/src/wasm)
@@ -107,7 +108,7 @@ that use it most. Speakers, position in the play, use over time and the rank–f
 
 In the browser console, `window.api` is the client from `web/src/api.ts`:
 
-```
+```js
 await api.stats("love")        // same numbers as `ingest -- stats love`
 await api.kwic("love", false, 0, 10)
 await api.complete("self-")
@@ -116,13 +117,14 @@ await api.trieView("love")     // the focused trie subtree for the visualization
 
 ## Tests
 
-```
+```powershell
 cargo test                          # Rust: corpus, real-corpus trie snapshots, Explorer
 wasm-pack test --node crates/wasm   # Explorer compiled to WebAssembly
 cd web
 npm test                            # Vitest unit tests
 npm run test:e2e                    # Playwright smoke test (uses the installed Microsoft Edge)
-npm run check                       # everything: clippy + ESLint, all tests, the WASM and the production build
+npm run lint                        # ESLint, html-validate, Biome (CSS) and markdownlint
+npm run check                       # everything: all linters incl. clippy, all tests, the WASM and the production build
 ```
 
 Every code change runs `npm run check` (from `web/`) and is committed only when it passes; see "Change process" in
@@ -145,7 +147,7 @@ the trie view or the edition, accept new snapshots with `UPDATE_SNAPSHOTS=1 carg
 
 ## Layout
 
-```
+```text
 crates/corpus   segmentation, tokenizer, corpus.bin format, index, trie, stats, JSON; no IO, no dependencies
 crates/ingest   CLI: download, run the pipeline, debug dump, write web/public/corpus.bin; stats / complete
 crates/wasm     wasm-bindgen wrapper (Explorer); built into web/src/wasm by wasm-pack
