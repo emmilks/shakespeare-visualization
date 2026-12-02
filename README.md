@@ -122,7 +122,11 @@ wasm-pack test --node crates/wasm   # Explorer compiled to WebAssembly
 cd web
 npm test                            # Vitest unit tests
 npm run test:e2e                    # Playwright smoke test (uses the installed Microsoft Edge)
+npm run check                       # everything: clippy + ESLint, all tests, the WASM and the production build
 ```
+
+Every code change runs `npm run check` (from `web/`) and is committed only when it passes; see "Change process" in
+`claude/plan.md`.
 
 The real-corpus tests read `web/public/corpus.bin` (run `npm run build:data` first). After an intended change to
 the trie view or the edition, accept new snapshots with `UPDATE_SNAPSHOTS=1 cargo test -p corpus --test real_corpus`.

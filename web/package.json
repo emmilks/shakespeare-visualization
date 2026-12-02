@@ -12,7 +12,10 @@
     "build:wasm": "wasm-pack build ../crates/wasm --target web --out-dir ../../web/src/wasm --release",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings && cargo clippy -p shakespeare-wasm --all-targets --target wasm32-unknown-unknown -- -D warnings",
+    "test:rust": "cargo test --workspace && wasm-pack test --node ../crates/wasm",
+    "check": "npm run lint:rust && npm run lint && npm run test:rust && npm run build:wasm && npm test && npm run build && npm run test:e2e"
   },
   "dependencies": {
     "@observablehq/plot": "^0.6.17",

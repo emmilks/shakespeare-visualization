@@ -4,14 +4,23 @@
 
 **Phases 1–8 are done.** Phase 8 (2026-12-01) replaced the crowded Phase 6 dashboard with one summary line, "Often near" chips, five sample lines, the top 10 works and a closed "More statistics" area (see the Phase 8 section). What remains is in "Later" (switching to the modern edition before publishing, a static-host build, optional speaker-name mapping).
 
-To check everything still works:
+### Change process (required for every code change, agreed 2026-12-01)
 
-1. `cargo test` — 75 tests (corpus unit tests, fixtures, `real_corpus.rs` snapshots on `web/public/corpus.bin`, and the `Explorer` tests natively).
-2. `wasm-pack test --node crates/wasm` — the same `Explorer` tests as WebAssembly, plus the bad-bytes error (6 tests).
-3. `cd web && npm install && npm run build:data` — rebuilds `corpus.bin` and `src/wasm/`.
-4. `npm test` — 21 Vitest unit tests (`web/test/`).
-5. `npm run test:e2e` — 2 Playwright smoke tests in the installed Microsoft Edge (`PW_CHANNEL=chrome` for Chrome); starts or reuses the dev server.
-6. `npm run build` — tsc + Vite.
+Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through these steps before it is done:
+
+1. **Lint and fix.** Run both linters and fix what they report:
+   - Rust: `npm run lint:rust` (clippy on the workspace with all targets, plus the `shakespeare-wasm` crate for `wasm32-unknown-unknown`; warnings are errors).
+   - TypeScript: `npm run lint` (ESLint: recommended rules everywhere, type-aware `recommendedTypeChecked` for `src/`).
+2. **Never change test code to get green.** Tests are `crates/*/tests/`, `#[cfg(test)]` modules, `web/test/`, `web/e2e/` and `web/playwright.config.ts`. Fix the app code instead. The only exceptions are a change the user asked for that intentionally changes behavior (then update the tests and say so), and regenerating real-corpus snapshots after an intended trie-view change (`UPDATE_SNAPSHOTS=1`, review the diff, say so).
+3. **Run every test suite and the build**, all from `web/`:
+   - `npm run test:rust`: `cargo test --workspace` (75 tests, including the real-corpus snapshots on `web/public/corpus.bin`) and `wasm-pack test --node` (6 tests).
+   - `npm run build:wasm`, so the browser runs the current Rust code.
+   - `npm test`: 21 Vitest unit tests.
+   - `npm run build`: tsc + Vite.
+   - `npm run test:e2e`: 2 Playwright smoke tests in the installed Microsoft Edge (`PW_CHANNEL=chrome` for Chrome); it starts or reuses the dev server.
+4. **Commit only when everything is clean and green**, with a descriptive message that lists what changed and the checks that passed. If anything fails or a warning can't be fixed without touching tests, stop and report it; don't commit.
+
+`npm run check` (in `web/`) runs steps 1 and 3 in order and stops at the first failure. Update the test counts above when tests are added. A fresh checkout needs `npm install` and `npm run build:data` first (rebuilds `corpus.bin` and `src/wasm/`).
 
 Things to know:
 
