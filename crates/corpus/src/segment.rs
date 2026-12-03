@@ -475,48 +475,45 @@ fn indent_of(line: &str) -> usize {
 }
 
 fn parse_heading(line: &str) -> Option<Heading> {
-    let centered = indent_of(line) >= 10;
-    // Typo-tolerant: the 1994 edition has "ACT Il." with a lowercase L for II.
-    let fixed: String = line
-        .split_whitespace()
-        .map(|w| if w.len() <= 5 && w.contains('l') && w.chars().all(|c| "IVXl.".contains(c)) { w.replace('l', "I") } else { w.to_string() })
-        .collect::<Vec<_>>()
-        .join(" ");
-    let up = fixed.to_uppercase();
+    let up = line.split_whitespace().map(fix_roman_typo).collect::<Vec<_>>().join(" ").to_uppercase();
     let words: Vec<&str> = up.split_whitespace().collect();
-    let first = words.first()?.trim_end_matches('.');
-    let num = |w: &str| parse_number(w.trim_end_matches(['.', ',', ':'])).and_then(|n| u8::try_from(n).ok());
-    let scene_after = |from: usize| {
-        words[from..]
-            .iter()
-            .position(|w| w.trim_end_matches('.') == "SCENE")
-            .and_then(|p| words.get(from + p + 1))
-            .and_then(|w| num(w))
-    };
+    numbered_heading(&words).or_else(|| bare_heading(&up, indent_of(line) >= 10))
+}
 
-    if first == "ACT" && words.len() >= 2 {
-        if let Some(act) = num(words[1]) {
-            return Some(Heading::Act(act, scene_after(2)));
-        }
+/// Typo-tolerant: the 1994 edition has "ACT Il." with a lowercase L for II.
+fn fix_roman_typo(w: &str) -> String {
+    let typo = w.len() <= 5 && w.contains('l') && w.chars().all(|c| "IVXl.".contains(c));
+    if typo { w.replace('l', "I") } else { w.to_string() }
+}
+
+fn heading_number(w: &str) -> Option<u8> {
+    parse_number(w.trim_end_matches(['.', ',', ':'])).and_then(|n| u8::try_from(n).ok())
+}
+
+/// The number after the first "SCENE" in `words`.
+fn scene_number(words: &[&str]) -> Option<u8> {
+    let p = words.iter().position(|w| w.trim_end_matches('.') == "SCENE")?;
+    heading_number(words.get(p + 1)?)
+}
+
+/// `ACT n [SCENE m]`, `SCENE n`, `INDUCTION. SCENE n` (words in upper case).
+fn numbered_heading(words: &[&str]) -> Option<Heading> {
+    let (first, rest) = words.split_first()?;
+    let number = rest.first().and_then(|w| heading_number(w));
+    match first.trim_end_matches('.') {
+        "ACT" => number.map(|act| Heading::Act(act, scene_number(&rest[1..]))),
+        "SCENE" => number.map(Heading::Scene),
+        "INDUCTION" | "PROLOGUE" if rest.len() >= 2 => scene_number(rest).map(|s| Heading::Opening(Some(s))),
+        _ => None,
     }
-    if first == "SCENE" && words.len() >= 2 {
-        if let Some(scene) = num(words[1]) {
-            return Some(Heading::Scene(scene));
-        }
-    }
-    if (first == "INDUCTION" || first == "PROLOGUE") && words.len() >= 3 {
-        if let Some(scene) = scene_after(1) {
-            return Some(Heading::Opening(Some(scene)));
-        }
-    }
-    // A bare word is a heading. With a period it is usually a speaker
-    // ("PROLOGUE. Gentles, perchance…"), unless the line is centered.
-    let mut bare = up.trim();
-    if centered {
-        bare = bare.trim_end_matches('.');
-    }
-    let bare = bare.strip_prefix("THE ").unwrap_or(bare);
-    match bare {
+}
+
+/// A bare word is a heading. With a period it is usually a speaker
+/// ("PROLOGUE. Gentles, perchance…"), unless the line is centered.
+fn bare_heading(up: &str, centered: bool) -> Option<Heading> {
+    let bare = up.trim();
+    let bare = if centered { bare.trim_end_matches('.') } else { bare };
+    match bare.strip_prefix("THE ").unwrap_or(bare) {
         "PROLOGUE" | "INDUCTION" => Some(Heading::Opening(None)),
         "EPILOGUE" => Some(Heading::Epilogue),
         "END" | "FINIS" | "FINIS." | "END." => Some(Heading::End),
@@ -541,57 +538,55 @@ fn is_body_opening_heading(line: &str) -> bool {
 /// or a digit (`1. Watch.`), no sentence punctuation. Says nothing about case.
 fn split_name_prefix(t: &str) -> Option<(&str, &str)> {
     let t = t.trim();
-    // Whole line is a name: "HAMLET.", "MRS. PAGE.", "1. Watch." An inner ". " is
-    // only allowed after a number or a title, so "COBWEB. Ready." is a speech.
-    if let Some(name) = t.strip_suffix('.') {
-        let inner_ok = match name.find(". ") {
-            None => true,
-            Some(d) => {
-                let before = &name[..d];
-                before.chars().all(|c| c.is_ascii_digit())
-                    || matches!(before.to_uppercase().as_str(), "MRS" | "MR" | "ST" | "DR" | "M")
-            }
-        };
-        if inner_ok && valid_name(name) {
-            return Some((name.trim(), ""));
-        }
-    }
-    let mut search_from = 0;
-    // "1. Watch. text": a leading number belongs to the name.
-    if let Some(dot) = t.find(". ") {
-        if t[..dot].chars().all(|c| c.is_ascii_digit()) && dot > 0 {
-            search_from = dot + 2;
-        }
-    }
+    whole_line_name(t).or_else(|| leading_name(t))
+}
+
+/// Whole line is a name: "HAMLET.", "MRS. PAGE.", "1. Watch." An inner ". " is
+/// only allowed after a number or a title, so "COBWEB. Ready." is a speech.
+fn whole_line_name(t: &str) -> Option<(&str, &str)> {
+    let name = t.strip_suffix('.')?;
+    let inner_ok = name.find(". ").is_none_or(|d| {
+        let before = &name[..d];
+        before.chars().all(|c| c.is_ascii_digit()) || matches!(before.to_uppercase().as_str(), "MRS" | "MR" | "ST" | "DR" | "M")
+    });
+    (inner_ok && valid_name(name)).then_some((name.trim(), ""))
+}
+
+/// `NAME. rest`. In "1. Watch. text" the leading number belongs to the name.
+fn leading_name(t: &str) -> Option<(&str, &str)> {
+    let search_from = match t.find(". ") {
+        Some(dot) if dot > 0 && t[..dot].chars().all(|c| c.is_ascii_digit()) => dot + 2,
+        _ => 0,
+    };
     let d = t[search_from..].find(". ")?;
     let (name, rest) = (&t[..search_from + d], t[search_from + d + 2..].trim());
     valid_name(name).then_some((name.trim(), rest))
 }
 
+/// 1–4 words of at most 32 characters together, each starting with a capital or a digit,
+/// at least one of two or more letters ("O, O, O, O" and "I" are not names), and not a
+/// heading or a stage direction.
 fn valid_name(name: &str) -> bool {
     let name = name.trim();
-    if name.is_empty() || name.chars().count() > 32 {
-        return false;
-    }
     let words: Vec<&str> = name.split_whitespace().collect();
-    if words.is_empty() || words.len() > 4 {
-        return false;
-    }
-    let word_ok = |w: &str| {
-        w.starts_with(|c: char| c.is_uppercase() || c.is_ascii_digit())
-            && w.chars().all(|c| c.is_alphanumeric() || matches!(c, '\'' | '’' | '-' | '&' | '.' | ','))
-    };
-    if !words.iter().all(|w| word_ok(w)) {
-        return false;
-    }
-    // At least one word of two or more letters: rejects "O, O, O, O" and "I".
-    if !name.split(|c: char| !c.is_alphabetic()).any(|w| w.chars().count() >= 2) {
-        return false;
-    }
-    let first = words[0].trim_end_matches([',', '.']).to_lowercase();
-    !(matches!(first.as_str(), "act" | "scene" | "contents" | "finis")
+    name.chars().count() <= 32
+        && (1..=4).contains(&words.len())
+        && words.iter().all(|w| is_name_word(w))
+        && name.split(|c: char| !c.is_alphabetic()).any(|w| w.chars().count() >= 2)
+        && !is_reserved_name(words[0], name)
+}
+
+fn is_name_word(w: &str) -> bool {
+    w.starts_with(|c: char| c.is_uppercase() || c.is_ascii_digit())
+        && w.chars().all(|c| c.is_alphanumeric() || matches!(c, '\'' | '’' | '-' | '&' | '.' | ','))
+}
+
+/// Starts like a heading or a stage direction, or is "THE END".
+fn is_reserved_name(first_word: &str, name: &str) -> bool {
+    let first = first_word.trim_end_matches([',', '.']).to_lowercase();
+    matches!(first.as_str(), "act" | "scene" | "contents" | "finis")
         || STRONG_DIRECTIONS.contains(&first.as_str())
-        || name.eq_ignore_ascii_case("THE END"))
+        || name.eq_ignore_ascii_case("THE END")
 }
 
 /// The name starts with a capitalized word of 2+ letters (`PRINCE OF Morocco`),
@@ -684,32 +679,27 @@ fn first_word_lower(t: &str) -> String {
 /// If `text` ends with a right-aligned direction after a gap of spaces, returns
 /// the byte offset where the direction starts.
 fn trailing_direction(text: &str) -> Option<usize> {
+    // The last gap of 3+ spaces after text decides.
+    let (gap_start, gap_end) = last_wide_gap(text)?;
+    let fw = first_word_lower(&text[gap_end..]);
+    let fw = fw.as_str();
+    let keyword = STRONG_DIRECTIONS.contains(&fw) || WEAK_DIRECTIONS.contains(&fw) || ACTION_WORDS.contains(&fw);
+    let pronoun = PRONOUN_STARTS.contains(&fw) && gap_end - gap_start >= 6;
+    (keyword || pronoun).then_some(gap_end)
+}
+
+/// Start and end of the rightmost run of 3+ spaces with text on both sides.
+fn last_wide_gap(text: &str) -> Option<(usize, usize)> {
     let bytes = text.as_bytes();
-    let mut i = bytes.len();
-    // Scan gaps from the right; the last gap of 3+ spaces after text decides.
-    while i > 0 {
-        i -= 1;
-        if bytes[i] != b' ' {
-            continue;
+    let mut end = bytes.len();
+    loop {
+        let gap_end = bytes[..end].iter().rposition(|&b| b == b' ')? + 1;
+        let gap_start = bytes[..gap_end].iter().rposition(|&b| b != b' ').map_or(0, |p| p + 1);
+        if gap_end - gap_start >= 3 && gap_start > 0 && gap_end < bytes.len() {
+            return Some((gap_start, gap_end));
         }
-        let gap_end = i + 1;
-        let mut gap_start = i;
-        while gap_start > 0 && bytes[gap_start - 1] == b' ' {
-            gap_start -= 1;
-        }
-        let gap = gap_end - gap_start;
-        if gap >= 3 && gap_start > 0 && gap_end < bytes.len() {
-            let tail = &text[gap_end..];
-            let fw = first_word_lower(tail);
-            let keyword = STRONG_DIRECTIONS.contains(&fw.as_str())
-                || WEAK_DIRECTIONS.contains(&fw.as_str())
-                || ACTION_WORDS.contains(&fw.as_str());
-            let pronoun = PRONOUN_STARTS.contains(&fw.as_str()) && gap >= 6;
-            return (keyword || pronoun).then_some(gap_end);
-        }
-        i = gap_start;
+        end = gap_start;
     }
-    None
 }
 
 // ---------------------------------------------------------------------------
@@ -733,44 +723,11 @@ pub struct Layout {
 
 impl Layout {
     fn detect(lines: &[String]) -> Layout {
-        let mut speaker_indents: HashMap<usize, usize> = HashMap::new();
-        let mut other_indents: HashMap<usize, usize> = HashMap::new();
-        for line in lines {
-            let t = line.trim();
-            if t.is_empty() {
-                continue;
-            }
-            let ind = indent_of(line);
-            // Speaker candidates: capitalized names, or any "Name. speech" (abbreviations
-            // such as "Ham. …") near the left margin.
-            match split_name_prefix(t) {
-                Some((name, rest)) if ind <= 3 && (caps_led(name) || !rest.is_empty()) => {
-                    *speaker_indents.entry(ind).or_default() += 1
-                }
-                _ if ind <= 6 => *other_indents.entry(ind).or_default() += 1,
-                _ => {}
-            }
-        }
-        let mode = |m: &HashMap<usize, usize>| m.iter().max_by_key(|(&k, &v)| (v, usize::MAX - k)).map(|(&k, _)| k);
-        let speaker_indent = mode(&speaker_indents).unwrap_or(0);
-        let cont_indent = mode(&other_indents).unwrap_or(speaker_indent);
+        let (speaker_indents, other_indents) = count_indents(lines);
+        let speaker_indent = most_common(&speaker_indents).unwrap_or(0);
+        let cont_indent = most_common(&other_indents).unwrap_or(speaker_indent);
         let hanging = cont_indent > speaker_indent;
-
-        let mut mixed: HashMap<String, usize> = HashMap::new();
-        if hanging {
-            for line in lines {
-                if indent_of(line) != speaker_indent {
-                    continue;
-                }
-                if let Some((name, rest)) = split_name_prefix(line.trim()) {
-                    if !caps_led(name) && !rest.is_empty() {
-                        *mixed.entry(clean_name(name)).or_default() += 1;
-                    }
-                }
-            }
-        }
-        let mut mixed_names: Vec<String> = mixed.into_iter().filter(|(_, n)| *n >= 2).map(|(k, _)| k).collect();
-        mixed_names.sort();
+        let mixed_names = if hanging { mixed_case_names(lines, speaker_indent) } else { Vec::new() };
         Layout { speaker_indent, cont_indent, hanging, mixed_names }
     }
 
@@ -797,16 +754,18 @@ impl Layout {
         }
         let (name, rest) = split_name_prefix(line)?;
         if caps_led(name) {
-            // Without indentation to go by, "NAME. rest" needs real speech after the name.
-            let shouty_rest = !rest.is_empty() && !rest.chars().any(char::is_lowercase) && !rest.starts_with('[');
-            if shouty_rest && !self.hanging {
-                return None;
-            }
-            return Some((clean_name(name).to_uppercase(), rest));
+            return self.caps_speaker(name, rest);
         }
         let name = clean_name(name);
         (self.hanging && ind == self.speaker_indent && !rest.is_empty() && self.mixed_names.contains(&name))
             .then_some((name, rest))
+    }
+
+    /// A capitalized name. Without indentation to go by, "NAME. rest" needs real speech
+    /// after the name (not more capitals).
+    fn caps_speaker<'t>(&self, name: &str, rest: &'t str) -> Option<(String, &'t str)> {
+        let shouty_rest = !rest.is_empty() && !rest.chars().any(char::is_lowercase) && !rest.starts_with('[');
+        (self.hanging || !shouty_rest).then(|| (clean_name(name).to_uppercase(), rest))
     }
 
     /// Indentation used by speech lines (speaker lines or continuation). In a
@@ -819,6 +778,45 @@ impl Layout {
             ind == self.cont_indent || ind == self.speaker_indent
         }
     }
+}
+
+/// How often each indentation occurs on speaker lines and on other lines near the margin.
+fn count_indents(lines: &[String]) -> (HashMap<usize, usize>, HashMap<usize, usize>) {
+    let mut speaker: HashMap<usize, usize> = HashMap::new();
+    let mut other: HashMap<usize, usize> = HashMap::new();
+    for line in lines.iter().filter(|l| !l.trim().is_empty()) {
+        let ind = indent_of(line);
+        if looks_like_speaker_line(line.trim(), ind) {
+            *speaker.entry(ind).or_default() += 1;
+        } else if ind <= 6 {
+            *other.entry(ind).or_default() += 1;
+        }
+    }
+    (speaker, other)
+}
+
+/// Speaker candidates: capitalized names, or any "Name. speech" (abbreviations
+/// such as "Ham. …") near the left margin.
+fn looks_like_speaker_line(t: &str, ind: usize) -> bool {
+    ind <= 3 && split_name_prefix(t).is_some_and(|(name, rest)| caps_led(name) || !rest.is_empty())
+}
+
+/// The most frequent indentation; ties go to the smaller one.
+fn most_common(counts: &HashMap<usize, usize>) -> Option<usize> {
+    counts.iter().max_by_key(|(&k, &v)| (v, usize::MAX - k)).map(|(&k, _)| k)
+}
+
+/// Mixed-case `Name. speech` prefixes at the speaker indent that occur at least twice, sorted.
+fn mixed_case_names(lines: &[String], speaker_indent: usize) -> Vec<String> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    let at_indent = lines.iter().filter(|l| indent_of(l) == speaker_indent);
+    let prefixes = at_indent.filter_map(|l| split_name_prefix(l.trim()));
+    for (name, _) in prefixes.filter(|&(name, rest)| !caps_led(name) && !rest.is_empty()) {
+        *counts.entry(clean_name(name)).or_default() += 1;
+    }
+    let mut names: Vec<String> = counts.into_iter().filter(|(_, n)| *n >= 2).map(|(k, _)| k).collect();
+    names.sort();
+    names
 }
 
 // ---------------------------------------------------------------------------
