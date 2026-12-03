@@ -4,7 +4,9 @@
 
 **Phases 1–8 are done.** Phase 8 (2026-12-01) replaced the crowded Phase 6 dashboard with one summary line, "Often near"
 chips, five sample lines, the top 10 works and a closed "More statistics" area (see the Phase 8 section). What remains
-is in "Later" (switching to the modern edition before publishing, a static-host build, optional speaker-name mapping).
+is in "Later": switching to the modern edition before publishing, a deploy job (and maybe a bundle-size check) when
+going public, optional speaker-name mapping and gzipped `corpus.bin`, and the "maybe never" idea of generalizing to
+other texts.
 
 ### Change process (required for every code change, agreed 2026-12-01)
 
@@ -93,8 +95,8 @@ Things to know:
 - **Trie polish done**: radial levels are pushed out by one 60 px ring so the first levels have more room; in horizontal
   mode the letters of open nodes sit above-left of the node, off the incoming link.
 - **Shared formatting** lives in `web/src/format.ts` (`fmt`, `plural`, `esc`, `place`, `clip`…).
-- The repo is not under git yet (`git init` if wanted). `.gitignore` already covers generated files and Playwright
-  output.
+- The repo is under git (branch `main`, no remote yet). `.gitignore` covers generated files, `node_modules`, build
+  output and Playwright output.
 
 ## Status
 
@@ -109,9 +111,9 @@ Things to know:
   dashboard lazy-loaded (first-load JS 84 KB); trie text version, chart tables, forced-colors styles; radial spacing and
   label placement fixed.
 - Phase 8: streamlined dashboard; new `kwic_sample` (lines spread over different works); concordance lines now start and
-  end with the speech itself (no inline speaker names or trailing "Exit."); 75 Rust, 6 WASM, 21 Vitest, 2 Playwright
-  tests.
-- Next: see "Later" (modern edition before publishing, static hosting).
+  end with the speech itself (no inline speaker names or trailing "Exit."). With the later trie fixes: 75 Rust, 6 WASM,
+  30 Vitest, 2 Playwright tests.
+- Next: see "Later" (modern edition before publishing, deploy job when going public).
 
 ## Decisions so far
 
