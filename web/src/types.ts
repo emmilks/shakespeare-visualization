@@ -2,13 +2,13 @@
 // and crates/corpus/src/view.rs), as Zod schemas; the types are derived from them.
 // Keep in sync with the Rust `to_json` code.
 
-import { z } from "zod";
+import { z } from "zod/mini";
 
 export const GenreSchema = z.enum(["comedy", "history", "tragedy", "romance", "poetry", "unknown"]);
 export type Genre = z.infer<typeof GenreSchema>;
 
 /** Pairs indexed by counting mode: [spoken only, with stage text]. */
-function perMode<T extends z.ZodType>(item: T) {
+function perMode<T extends z.ZodMiniType>(item: T) {
   return z.tuple([item, item]);
 }
 
@@ -17,7 +17,7 @@ export const WorkInfoSchema = z.object({
   title: z.string(),
   short: z.string(),
   genre: GenreSchema,
-  year: z.number().nullable(),
+  year: z.nullable(z.number()),
   kind: z.enum(["play", "sonnets", "poem"]),
   tokens: perMode(z.number()),
 });
@@ -44,7 +44,7 @@ export const LocationSchema = z.object({
   work_short: z.string(),
   act: z.number(),
   scene: z.number(),
-  speaker: z.string().nullable(),
+  speaker: z.nullable(z.string()),
   line_number: z.number(),
 });
 export type Location = z.infer<typeof LocationSchema>;
@@ -86,7 +86,7 @@ export const TrieFactsSchema = z.object({
   depth: z.number(),
   words_with_prefix: z.number(),
   extensions: z.number(),
-  longest_extension: z.string().nullable(),
+  longest_extension: z.nullable(z.string()),
   siblings: z.number(),
   share_of_parent: z.number(),
 });
@@ -109,9 +109,9 @@ export const StatsSchema = z.object({
   frequency: z.number(),
   corpus_tokens: z.number(),
   per_million: z.number(),
-  rank: z.number().nullable(),
+  rank: z.nullable(z.number()),
   vocab_size: z.number(),
-  top_percent: z.number().nullable(),
+  top_percent: z.nullable(z.number()),
   distinct_words: z.number(),
   /** For a prefix: its most frequent words, [word, count]. */
   words: z.array(z.tuple([z.string(), z.number()])),
@@ -125,10 +125,10 @@ export const StatsSchema = z.object({
   collocates_all: z.array(CollocateSchema),
   position_histogram: z.array(z.number()),
   trie: TrieFactsSchema,
-  first: LocationSchema.nullable(),
-  last: LocationSchema.nullable(),
+  first: z.nullable(LocationSchema),
+  last: z.nullable(LocationSchema),
   hapax: z.boolean(),
-  unique_work: z.string().nullable(),
+  unique_work: z.nullable(z.string()),
 });
 export type Stats = z.infer<typeof StatsSchema>;
 
@@ -178,12 +178,15 @@ export const TrieNodeSchema = z.object({
   focus: z.number(),
   role: RoleSchema,
   // A getter, so the schema can refer to itself.
-  get children(): z.ZodArray<typeof TrieNodeSchema> {
+  get children(): z.ZodMiniArray<typeof TrieNodeSchema> {
     return z.array(TrieNodeSchema);
   },
-  more: MoreSchema.nullable(),
+  more: z.nullable(MoreSchema),
 });
 export type TrieNode = z.infer<typeof TrieNodeSchema>;
+
+/** What `expand` answers: the node, or an error for an unknown node id. */
+export const ExpandSchema = z.union([TrieNodeSchema, z.object({ error: z.string() })]);
 
 export const TrieViewSchema = z.object({
   query: z.string(),

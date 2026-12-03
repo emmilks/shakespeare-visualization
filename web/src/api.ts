@@ -1,32 +1,42 @@
-// Promise-based client for the WASM worker.
+// Promise-based client for the WASM worker. Everything the worker sends is checked
+// against the Zod schemas in types.ts before it reaches the page.
 
-import type {
-  Completion,
-  Kwic,
-  NotFound,
-  Stats,
-  Summary,
-  TrieNode,
-  TrieView,
-  TrieViewOptions,
+import { z } from "zod/mini";
+import {
+  CompletionsSchema,
+  ExpandSchema,
+  KwicOrNotFoundSchema,
+  StatsOrNotFoundSchema,
+  SummarySchema,
+  TrieViewSchema,
+  type Completion,
+  type Kwic,
+  type NotFound,
+  type Stats,
+  type Summary,
+  type TrieNode,
+  type TrieView,
+  type TrieViewOptions,
 } from "./types";
 
-export interface LoadInfo {
+const LoadInfoSchema = z.object({
   /** Fetching corpus.bin and instantiating the WASM module, in parallel. */
-  fetchMs: number;
+  fetchMs: z.number(),
   /** Decoding corpus.bin and rebuilding the index. */
-  indexMs: number;
-  bytes: number;
-}
+  indexMs: z.number(),
+  bytes: z.number(),
+});
+export type LoadInfo = z.infer<typeof LoadInfoSchema>;
+
+/** Messages from the worker (see worker.ts). `error` comes before `result`, whose `unknown` also matches a missing key. */
+const WorkerMessageSchema = z.union([
+  z.object({ ready: LoadInfoSchema }),
+  z.object({ failed: z.string() }),
+  z.object({ id: z.number(), error: z.string() }),
+  z.object({ id: z.number(), result: z.unknown() }),
+]);
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
-
-/** Messages from the worker (see worker.ts). */
-type WorkerMessage =
-  | { ready: LoadInfo }
-  | { failed: string }
-  | { id: number; result: unknown }
-  | { id: number; error: string };
 
 export class Api {
   private worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
@@ -37,8 +47,10 @@ export class Api {
 
   constructor() {
     this.ready = new Promise((resolve, reject) => {
-      this.worker.onmessage = (ev: MessageEvent<WorkerMessage>) => {
-        const d = ev.data;
+      this.worker.onmessage = (ev: MessageEvent<unknown>) => {
+        const parsed = WorkerMessageSchema.safeParse(ev.data);
+        if (!parsed.success) return console.error("unexpected message from the worker", ev.data);
+        const d = parsed.data;
         if ("ready" in d) return resolve(d.ready);
         if ("failed" in d) return reject(new Error(d.failed));
         const p = this.pending.get(d.id);
@@ -51,43 +63,47 @@ export class Api {
     });
   }
 
-  private call<T>(method: string, ...args: unknown[]): Promise<T> {
+  /** Sends one call; the answer must match `schema`, or the promise rejects with the mismatch. */
+  private async call<T>(schema: z.ZodMiniType<T>, method: string, ...args: unknown[]): Promise<T> {
     const id = this.nextId++;
-    return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+    const result = await new Promise<unknown>((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
       this.worker.postMessage({ id, method, args });
     });
+    return schema.parse(result);
   }
 
   summary(): Promise<Summary> {
-    return this.call("summary");
+    return this.call(SummarySchema, "summary");
   }
 
   complete(prefix: string, limit = 10, includeStage = false): Promise<Completion[]> {
-    return this.call("complete", prefix, limit, includeStage);
+    return this.call(CompletionsSchema, "complete", prefix, limit, includeStage);
   }
 
   stats(query: string, includeStage = false): Promise<Stats | NotFound> {
-    return this.call("stats", query, includeStage);
+    return this.call(StatsOrNotFoundSchema, "stats", query, includeStage);
   }
 
   kwic(query: string, includeStage = false, offset = 0, limit = 25): Promise<Kwic | NotFound> {
-    return this.call("kwic", query, includeStage, offset, limit);
+    return this.call(KwicOrNotFoundSchema, "kwic", query, includeStage, offset, limit);
   }
 
   /** `n` lines spread through the corpus, one per work where possible. */
   kwicSample(query: string, includeStage = false, n = 5): Promise<Kwic | NotFound> {
-    return this.call("kwic_sample", query, includeStage, n);
+    return this.call(KwicOrNotFoundSchema, "kwic_sample", query, includeStage, n);
   }
 
   /** Options left out (or 0) use the Rust defaults. */
   trieView(query: string, includeStage = false, o: TrieViewOptions = {}): Promise<TrieView> {
     const sizes = [o.siblings, o.depth, o.children, o.maxNodes].map((v) => v ?? 0);
-    return this.call("trie_view", query, includeStage, ...sizes);
+    return this.call(TrieViewSchema, "trie_view", query, includeStage, ...sizes);
   }
 
   /** The next level under a "+N more" stub; pass the view's target id to keep focus consistent. */
-  expand(nodeId: number, includeStage = false, limit = 10, target?: number): Promise<TrieNode> {
-    return this.call("expand", nodeId, includeStage, limit, target ?? null);
+  async expand(nodeId: number, includeStage = false, limit = 10, target?: number): Promise<TrieNode> {
+    const answer = await this.call(ExpandSchema, "expand", nodeId, includeStage, limit, target ?? null);
+    if ("error" in answer) throw new Error(answer.error);
+    return answer;
   }
 }

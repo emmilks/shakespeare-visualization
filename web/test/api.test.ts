@@ -47,10 +47,36 @@ describe("Api", () => {
       { id: 2, method: "kwic", args: ["love", false, 0, 25] },
     ]);
     w.reply({ id: 2, error: "boom" });
-    w.reply({ id: 1, result: { found: true } });
+    const notFound = { found: false, query: "love", suggestions: [], stage_only: false };
+    w.reply({ id: 1, result: notFound });
     w.reply({ id: 99, result: "nobody asked" });
-    await expect(stats).resolves.toEqual({ found: true });
+    await expect(stats).resolves.toEqual(notFound);
     await expect(kwic).rejects.toThrow("boom");
+  });
+
+  it("rejects an answer that doesn't match the method's schema", async () => {
+    const api = new Api();
+    const summary = api.summary();
+    FakeWorker.last.reply({ id: 1, result: { edition: "1994" } });
+    await expect(summary).rejects.toThrow("tokens");
+  });
+
+  it("rejects with the Explorer's own message when expand names an unknown node", async () => {
+    const api = new Api();
+    const node = api.expand(99);
+    FakeWorker.last.reply({ id: 1, result: { error: "no trie node 99" } });
+    await expect(node).rejects.toThrow(/^no trie node 99$/);
+  });
+
+  it("logs and ignores a message it can't read", async () => {
+    const api = new Api();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const done = api.complete("lo");
+    FakeWorker.last.reply({ id: "1", result: [] });
+    expect(log).toHaveBeenCalledWith("unexpected message from the worker", { id: "1", result: [] });
+    FakeWorker.last.reply({ id: 1, result: [{ word: "love", count: 2 }] });
+    await expect(done).resolves.toEqual([{ word: "love", count: 2 }]);
+    log.mockRestore();
   });
 
   it("passes every method's arguments, with defaults", () => {
