@@ -124,15 +124,33 @@ cd web
 npm test                            # Vitest unit tests
 npm run test:e2e                    # Playwright smoke test (uses the installed Microsoft Edge)
 npm run lint                        # ESLint, html-validate, Biome (CSS), markdownlint and actionlint
-npm run check                       # everything: all linters incl. clippy, all tests, the WASM and the production build
+npm run crap                        # CRAP score of 8 or less for every Rust and TypeScript function
+npm run check                       # everything: all linters incl. clippy, all tests, CRAP, the WASM and the production build
 ```
+
+### CRAP analysis
+
+CRAP (Change Risk Anti-Patterns) combines a function's complexity with how much of it the tests cover:
+`complexity² × (1 − coverage)³ + complexity`. Every function must score 8 or less: a fully tested function scores its
+complexity, so functions stay at complexity 8 or less and have tests (untested code could only be trivial).
+`npm run crap:rust` measures coverage of the whole workspace with `cargo llvm-cov` and scores it with crap4rs
+(cognitive complexity); `npm run crap:ts` measures `src/` with the Vitest tests and scores it with crap4ts (cyclomatic
+complexity; anonymous callbacks are not scored, and a signature split over several lines isn't matched to its
+coverage, so signatures stay on one line). Both print only the worst functions; extra arguments go to the tool, e.g.
+`npm run crap:rust -- --top 20`. The Rust side needs two tools:
+
+```powershell
+cargo install cargo-llvm-cov crap4rs --locked
+```
+
+(`rust-toolchain.toml` already installs the `llvm-tools-preview` component they need.)
 
 Every code change runs `npm run check` (from `web/`) and is committed only when it passes; see "Change process" in
 `claude/plan.md`. GitHub Actions (`.github/workflows/ci.yml`) runs the same linters and tests on pull requests to
-`main` and on pushes to `main`, with the tests on Ubuntu and Windows; it downloads the 1994 edition and checks its hash,
-because the tests are pinned to it. `audit.yml` reports npm and Cargo security advisories without blocking, and
-Dependabot proposes dependency updates weekly. The Rust version is pinned in `rust-toolchain.toml`. Linting the
-workflows locally needs actionlint (`winget install rhysd.actionlint`).
+`main` and on pushes to `main`, with the tests on Ubuntu and Windows (the CRAP analysis on Ubuntu); it downloads the
+1994 edition and checks its hash, because the tests are pinned to it. `audit.yml` reports npm and Cargo security
+advisories without blocking, and Dependabot proposes dependency updates weekly. The Rust version is pinned in
+`rust-toolchain.toml`. Linting the workflows locally needs actionlint (`winget install rhysd.actionlint`).
 
 The real-corpus tests read `web/public/corpus.bin` (run `npm run build:data` first). After an intended change to
 the trie view or the edition, accept new snapshots with `UPDATE_SNAPSHOTS=1 cargo test -p corpus --test real_corpus`.

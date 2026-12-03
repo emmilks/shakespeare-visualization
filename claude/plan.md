@@ -3,7 +3,10 @@
 ## Handoff: where to pick up
 
 **Phases 1–8 are done.** Phase 8 (2026-12-01) replaced the crowded Phase 6 dashboard with one summary line, "Often near"
-chips, five sample lines, the top 10 works and a closed "More statistics" area (see the Phase 8 section). What remains
+chips, five sample lines, the top 10 works and a closed "More statistics" area (see the Phase 8 section). On
+2026-12-02 CRAP analysis joined the change process and CI: first with a limit of 15 (by refactoring alone), then 8 or
+less, reached by adding unit tests for the code no test reached (the `ingest` CLI, the page, dashboard, chart drawing,
+worker and API client) and folding the tiny helpers of the first round back into normal-sized functions. What remains
 is in "Later": switching to the modern edition before publishing, a deploy job (and maybe a bundle-size check) when
 going public, optional speaker-name mapping and gzipped `corpus.bin`, and the "maybe never" idea of generalizing to
 other texts.
@@ -27,12 +30,24 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
 2. **Never change test code to get green.** Tests are `crates/*/tests/`, `#[cfg(test)]` modules, `web/test/`, `web/e2e/`
    and `web/playwright.config.ts`. Fix the app code instead. The only exceptions are a change the user asked for that
    intentionally changes behavior (then update the tests and say so), and regenerating real-corpus snapshots after an
-   intended trie-view change (`UPDATE_SNAPSHOTS=1`, review the diff, say so).
+   intended trie-view change (`UPDATE_SNAPSHOTS=1`, review the diff, say so). Adding new tests for code that has none
+   is fine (agreed 2026-12-02); don't modify existing ones unless strictly necessary.
 3. **Run every test suite and the build**, all from `web/`:
-   - `npm run test:rust`: `cargo test --workspace` (75 tests, including the real-corpus snapshots on
-     `web/public/corpus.bin`) and `wasm-pack test --node` (6 tests).
+   - `npm run test:rust`: `cargo test --workspace` (102 tests: the corpus crate incl. the real-corpus snapshots on
+     `web/public/corpus.bin` and the segmentation fallbacks, and 21 `ingest` unit tests on the small fixture texts) and
+     `wasm-pack test --node` (6 tests).
    - `npm run build:wasm`, so the browser runs the current Rust code.
-   - `npm test`: 30 Vitest unit tests.
+   - `npm test`: 68 Vitest tests. The DOM ones (`dashboard`, `trie-chart-render`, `main`, `more-stats`, `worker`) run
+     in jsdom with fakes for the API, the WASM module, `ResizeObserver` and the SVG geometry d3 reads; shared results
+     live in `web/test/fixtures.ts`. `main.test.ts` loads the real `index.html` markup.
+   - `npm run crap` (added 2026-12-02): every function's CRAP score must be 8 or less (the tools fail scores above the
+     threshold). `crap:rust` runs the workspace tests under `cargo llvm-cov` and scores them with crap4rs (cognitive
+     complexity, where each `?` counts); `crap:ts` runs Vitest with V8 coverage and scores `src/` with crap4ts
+     (cyclomatic complexity; anonymous callbacks aren't scored). A fully tested function scores its complexity, so keep
+     functions at complexity 8 or less and test them; untested code scores `c² + c`. Write function signatures on one
+     line: crap4ts can't match a multi-line signature to its coverage and scores it as untested. Scripts:
+     `web/scripts/crap-rust.mjs`, `web/scripts/crap-ts.mjs` (they rewrite the coverage files' absolute Windows paths to
+     the relative ones the tools match).
    - `npm run build`: tsc + Vite.
    - `npm run test:e2e`: 2 Playwright smoke tests in the installed Microsoft Edge (`PW_CHANNEL=chrome` for Chrome); it
      starts or reuses the dev server.
@@ -52,8 +67,10 @@ included) and by hand (`workflow_dispatch`). Jobs run in parallel:
   bindings), then `npm run lint` (ESLint, html-validate, Biome, markdownlint, actionlint). No corpus needed.
 - **test** (Ubuntu and Windows): downloads the 1994 MIT text, checks its SHA-256 (cached by hash), builds `corpus.bin`
   with `ingest -- --input data/raw/pg100.txt --no-dump`, then runs `test:rust` (cargo + wasm-pack), `build:wasm`,
-  Vitest, `npm run build` and Playwright (Chrome on Ubuntu, Edge on Windows like the dev machine). The Playwright
-  report is uploaded as an artifact when a test job fails. `fail-fast` is off, so one OS failing doesn't hide the other.
+  Vitest, the CRAP analysis (Ubuntu only; cargo-llvm-cov and crap4rs 0.6.2 via `taiki-e/install-action`; it needs
+  `corpus.bin` because the real-corpus tests count toward Rust coverage), `npm run build` and Playwright (Chrome on
+  Ubuntu, Edge on Windows like the dev machine). The Playwright report is uploaded as an artifact when a test job
+  fails. `fail-fast` is off, so one OS failing doesn't hide the other.
 
 `.github/workflows/audit.yml` reports security advisories (`npm audit` on `web/package-lock.json`, `cargo audit` on
 `Cargo.lock`) on pull requests, pushes to `main`, weekly (Mondays) and by hand. It never fails: findings become
@@ -63,8 +80,9 @@ moderate advisories in dev-only lint tooling: `glob` and `katex` via markdownlin
 `.github/dependabot.yml` opens weekly update PRs for npm (`/web`), Cargo and the GitHub Actions versions, with minor
 and patch updates grouped per ecosystem. Each PR runs CI, so updates only land green.
 
-`rust-toolchain.toml` pins Rust (1.100.0, with clippy, rustfmt and the wasm32 target) locally and in CI, so a new Rust
-release can't change clippy's verdict unannounced. Bump it on purpose and fix any new warnings in the same change.
+`rust-toolchain.toml` pins Rust (1.100.0, with clippy, rustfmt, llvm-tools-preview and the wasm32 target) locally and
+in CI, so a new Rust release can't change clippy's verdict unannounced. Bump it on purpose and fix any new warnings in
+the same change.
 
 Notes:
 
@@ -113,6 +131,8 @@ Things to know:
 - Phase 8: streamlined dashboard; new `kwic_sample` (lines spread over different works); concordance lines now start and
   end with the speech itself (no inline speaker names or trailing "Exit."). With the later trie fixes: 75 Rust, 6 WASM,
   30 Vitest, 2 Playwright tests.
+- CRAP (2026-12-02): every function scores 8 or less; 102 Rust (incl. 21 for `ingest`), 6 WASM, 68 Vitest, 2
+  Playwright tests.
 - Next: see "Later" (modern edition before publishing, deploy job when going public).
 
 ## Decisions so far
