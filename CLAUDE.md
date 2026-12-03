@@ -28,7 +28,10 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
 
 1. **Format, lint and fix.** Format the code, then run every linter and fix what it reports:
    - Formatting: `npm run format` formats the code; `npm run fmt` checks it and is the first step of the check.
-     `fmt:rust` is `cargo fmt --all --check` (`rustfmt.toml`: 120 columns).
+     `fmt:rust` is `cargo fmt --all --check` (`rustfmt.toml`: 120 columns); `fmt:web` is `prettier --check .` in `web/`
+     (`.prettierrc.json`: 120 columns; `.prettierignore` leaves out generated files and `index.html`, whose style
+     html-validate checks). If Prettier wraps a function signature over 120 columns, shorten it or mark it
+     `// prettier-ignore`: crap4ts needs it on one line (see `crap` below).
    - Rust: `npm run lint:rust` (clippy on the workspace with all targets, plus the `shakespeare-wasm` crate for
      `wasm32-unknown-unknown`; warnings are errors).
    - `npm run lint` runs the web and repo linters:

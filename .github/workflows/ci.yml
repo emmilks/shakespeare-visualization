@@ -58,7 +58,7 @@ jobs:
 
       - run: npm ci
 
-      - name: Formatting (rustfmt)
+      - name: Formatting (rustfmt, Prettier)
         run: npm run fmt
 
       - name: Clippy (native and wasm32, warnings are errors)
