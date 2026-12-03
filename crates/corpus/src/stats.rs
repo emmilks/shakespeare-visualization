@@ -412,70 +412,66 @@ fn trie_facts(ix: &Index, q: &Query, m: usize) -> TrieFacts {
 /// Words that occur within [`WINDOW`] counted tokens of the query more often
 /// than chance, ranked by Dunning's log-likelihood. Windows do not cross works.
 fn collocates(ix: &Index, q: &Query, positions: &[u32], m: usize, limit: usize, skip_stopwords: bool) -> Vec<Collocate> {
-    let include_stage = m == 1;
-    let seg = &ix.corpus.seg;
-    let mut together: HashMap<u32, u64> = HashMap::new();
-    let mut slots = 0u64;
-    let mut sorted_words = q.words.clone();
-    sorted_words.sort_unstable();
-    let in_query_sorted = |w: u32| sorted_words.binary_search(&w).is_ok();
-
-    for &p in positions {
-        let work = seg.chunks[ix.corpus.token_chunk[p as usize] as usize].work as usize;
-        let (start, end) = ix.work_ranges[work];
-        let mut visit = |t: u32| -> bool {
-            if !ix.token_kind[t as usize].counted(include_stage) {
-                return false;
-            }
-            let w = ix.corpus.tokens[t as usize];
-            slots += 1;
-            if !in_query_sorted(w) {
-                *together.entry(w).or_default() += 1;
-            }
-            true
-        };
-        let (mut taken, mut t) = (0, p);
-        while taken < WINDOW && t > start {
-            t -= 1;
-            taken += usize::from(visit(t));
-        }
-        let (mut taken, mut t) = (0, p + 1);
-        while taken < WINDOW && t < end {
-            taken += usize::from(visit(t));
-            t += 1;
-        }
-    }
-
-    let n = ix.totals[m] as f64;
+    let (together, slots) = co_occurrences(ix, q, positions, m);
+    let stopword = |w: u32| skip_stopwords && STOPWORDS.contains(&ix.corpus.vocab[w as usize].as_str());
     let mut out: Vec<Collocate> = together
         .into_iter()
-        .filter(|&(_, a)| a >= 3)
-        .filter(|&(w, _)| !skip_stopwords || !STOPWORDS.contains(&ix.corpus.vocab[w as usize].as_str()))
-        .filter_map(|(w, a)| {
-            let c2 = ix.counts[m][w as usize] as f64;
-            let a_f = a as f64;
-            let expected = slots as f64 * c2 / n;
-            if a_f <= expected {
-                return None;
-            }
-            let k11 = a_f;
-            let k12 = (slots as f64 - a_f).max(0.0);
-            let k21 = (c2 - a_f).max(0.0);
-            let k22 = (n - k11 - k12 - k21).max(0.0);
-            Some(Collocate {
-                word: ix.corpus.vocab[w as usize].clone(),
-                together: a,
-                total: c2 as u64,
-                ll: log_likelihood(k11, k12, k21, k22),
-            })
-        })
+        .filter(|&(w, a)| a >= 3 && !stopword(w))
+        .filter_map(|(w, a)| collocate(ix, w, a, slots, m))
         .collect();
     out.sort_by(|a, b| b.ll.total_cmp(&a.ll).then(a.word.cmp(&b.word)));
     out.truncate(limit);
     out
 }
 
-/// Dunning's G² for a 2×2 contingency table.
+/// How often each other word falls in a window around the query, and how many window slots there were.
+fn co_occurrences(ix: &Index, q: &Query, positions: &[u32], m: usize) -> (HashMap<u32, u64>, u64) {
+    let mut query_words = q.words.clone();
+    query_words.sort_unstable();
+    let mut together: HashMap<u32, u64> = HashMap::new();
+    let mut slots = 0u64;
+    for t in positions.iter().flat_map(|&p| window(ix, p, m == 1)) {
+        slots += 1;
+        let w = ix.corpus.tokens[t as usize];
+        if query_words.binary_search(&w).is_err() {
+            *together.entry(w).or_default() += 1;
+        }
+    }
+    (together, slots)
+}
+
+/// The counted tokens within [`WINDOW`] of position `p` on each side, inside its work.
+fn window(ix: &Index, p: u32, include_stage: bool) -> impl Iterator<Item = u32> + '_ {
+    let work = ix.corpus.seg.chunks[ix.corpus.token_chunk[p as usize] as usize].work as usize;
+    let (start, end) = ix.work_ranges[work];
+    let counted = move |t: &u32| ix.token_kind[*t as usize].counted(include_stage);
+    let before = (start..p).rev().filter(counted).take(WINDOW);
+    let after = (p + 1..end).filter(counted).take(WINDOW);
+    before.chain(after)
+}
+
+/// Word `w`, seen `a` times in `slots` window slots, if that is more than chance.
+fn collocate(ix: &Index, w: u32, a: u64, slots: u64, m: usize) -> Option<Collocate> {
+    let n = ix.totals[m] as f64;
+    let c2 = ix.counts[m][w as usize] as f64;
+    let a_f = a as f64;
+    let expected = slots as f64 * c2 / n;
+    if a_f <= expected {
+        return None;
+    }
+    let k11 = a_f;
+    let k12 = (slots as f64 - a_f).max(0.0);
+    let k21 = (c2 - a_f).max(0.0);
+    let k22 = (n - k11 - k12 - k21).max(0.0);
+    Some(Collocate {
+        word: ix.corpus.vocab[w as usize].clone(),
+        together: a,
+        total: c2 as u64,
+        ll: log_likelihood(k11, k12, k21, k22),
+    })
+}
+
+// Dunning's G² for a 2×2 contingency table.
 fn log_likelihood(k11: f64, k12: f64, k21: f64, k22: f64) -> f64 {
     let n = k11 + k12 + k21 + k22;
     let term = |k: f64, row: f64, col: f64| if k > 0.0 && row > 0.0 && col > 0.0 { k * (k * n / (row * col)).ln() } else { 0.0 };
@@ -519,42 +515,58 @@ pub fn kwic(ix: &Index, q: &Query, include_stage: bool, offset: usize, limit: us
 /// occurrence instead.
 pub fn kwic_sample(ix: &Index, q: &Query, include_stage: bool, n: usize) -> Kwic {
     let positions = ix.positions(&q.words, mode(include_stage));
-    let total = positions.len();
-    let n = n.min(total);
-    let work_of = |t: u32| ix.corpus.seg.chunks[ix.corpus.token_chunk[t as usize] as usize].work;
-    // Occurrences come in reading order and works are contiguous, so each
-    // work's occurrences form one run: (work, first index, end index).
-    let mut runs: Vec<(u16, usize, usize)> = Vec::new();
+    let runs = work_runs(ix, &positions);
+    let chosen = sample_indices(&runs, positions.len(), n.min(positions.len()));
+    let entries = chosen.into_iter().map(|i| kwic_entry(ix, positions[i])).collect();
+    Kwic { total: positions.len() as u64, offset: 0, entries }
+}
+
+/// One work's stretch of the occurrences: indices `start..end`.
+struct Run {
+    work: u16,
+    start: usize,
+    end: usize,
+}
+
+/// Occurrences come in reading order and works are contiguous, so each work's
+/// occurrences form one run.
+fn work_runs(ix: &Index, positions: &[u32]) -> Vec<Run> {
+    let mut runs: Vec<Run> = Vec::new();
     for (i, &t) in positions.iter().enumerate() {
-        let w = work_of(t);
+        let work = ix.corpus.seg.chunks[ix.corpus.token_chunk[t as usize] as usize].work;
         match runs.last_mut() {
-            Some(r) if r.0 == w => r.2 = i + 1,
-            _ => runs.push((w, i, i + 1)),
+            Some(r) if r.work == work => r.end = i + 1,
+            _ => runs.push(Run { work, start: i, end: i + 1 }),
         }
     }
+    runs
+}
+
+/// `n` of the `total` occurrence indices, sorted and without repeats.
+fn sample_indices(runs: &[Run], total: usize, n: usize) -> Vec<usize> {
     let mut used = vec![false; runs.len()];
     let mut chosen: Vec<usize> = Vec::with_capacity(n);
     for k in 0..n {
         let target = (2 * k + 1) * total / (2 * n);
-        let run = runs.iter().position(|r| r.1 <= target && target < r.2).unwrap_or(0);
-        let free = (0..runs.len()).map(|d| (run + d) % runs.len()).find(|&r| !used[r]);
-        match free {
-            Some(r) => {
-                used[r] = true;
-                chosen.push(if r == run { target } else { (runs[r].1 + runs[r].2 - 1) / 2 });
-            }
+        match pick(runs, &mut used, target) {
+            Some(i) => chosen.push(i),
             // Fewer works than lines: repeat works, avoiding repeated lines.
-            None => {
-                if !chosen.contains(&target) {
-                    chosen.push(target);
-                }
-            }
+            None if !chosen.contains(&target) => chosen.push(target),
+            None => {}
         }
     }
     chosen.sort_unstable();
     chosen.dedup();
-    let entries = chosen.into_iter().map(|i| kwic_entry(ix, positions[i])).collect();
-    Kwic { total: total as u64, offset: 0, entries }
+    chosen
+}
+
+/// The occurrence shown for `target`: itself if its work is still unused, else the middle
+/// of the next unused work's run (wrapping around). `None` once every work is used.
+fn pick(runs: &[Run], used: &mut [bool], target: usize) -> Option<usize> {
+    let run = runs.iter().position(|r| r.start <= target && target < r.end).unwrap_or(0);
+    let r = (0..runs.len()).map(|d| (run + d) % runs.len()).find(|&r| !used[r])?;
+    used[r] = true;
+    Some(if r == run { target } else { (runs[r].start + runs[r].end - 1) / 2 })
 }
 
 fn kwic_entry(ix: &Index, t: u32) -> KwicEntry {
