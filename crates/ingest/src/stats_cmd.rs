@@ -1,7 +1,6 @@
 //! `cargo run -p ingest -- stats WORD` and `complete PREFIX`: print what the
 //! dashboard will show, computed from `corpus.bin` exactly as the browser will.
 
-use std::fmt::Write as _;
 
 use corpus::stats::{self, Location, Resolved, SpeakerCount, Stats};
 use corpus::Index;
@@ -39,7 +38,7 @@ fn not_found(query: &str, suggestions: &[String], stage_only: bool, json: bool) 
     }
     s.push('.');
     if !suggestions.is_empty() {
-        let _ = write!(s, " Did you mean: {}?", suggestions.join(", "));
+        s.push_str(&format!(" Did you mean: {}?", suggestions.join(", ")));
     }
     s
 }
@@ -53,7 +52,7 @@ pub fn run_complete(ix: &Index, prefix: &str, stage: bool) -> String {
     }
     let mut s = format!("Most frequent words starting with \"{p}\":\n");
     for (w, c) in found {
-        let _ = writeln!(s, "  {:<20} {:>8}", ix.corpus.vocab[w as usize], thousands(c));
+        s.push_str(&format!("  {:<20} {:>8}\n", ix.corpus.vocab[w as usize], thousands(c)));
     }
     s
 }
@@ -71,32 +70,31 @@ fn place(ix: &Index, l: &Location) -> String {
     let mut s = l.work_short.clone();
     match work.kind {
         corpus::WorkKind::Play if l.act > 0 => {
-            let _ = write!(s, " {}.{}", l.act, l.scene);
+            s.push_str(&format!(" {}.{}", l.act, l.scene));
         }
         corpus::WorkKind::Play => s.push_str(" (prologue/induction)"),
         _ if l.scene > 0 => {
-            let _ = write!(s, " §{}", l.scene);
+            s.push_str(&format!(" §{}", l.scene));
         }
         _ => {}
     }
     if let Some(sp) = &l.speaker {
-        let _ = write!(s, ", {sp}");
+        s.push_str(&format!(", {sp}"));
     }
-    let _ = write!(s, " (line {})", l.line_number);
+    s.push_str(&format!(" (line {})", l.line_number));
     s
 }
 
 fn speakers_table(out: &mut String, rows: &[SpeakerCount]) {
     for r in rows {
-        let _ = writeln!(
-            out,
-            "  {:<22} {:<26} {:>6}  {:>6.2} per 1k of {} words",
+        out.push_str(&format!(
+            "  {:<22} {:<26} {:>6}  {:>6.2} per 1k of {} words\n",
             truncate(&r.name, 22),
             truncate(&r.work_short, 26),
             thousands(r.count),
             r.per_1k,
             thousands(r.speaker_words)
-        );
+        ));
     }
 }
 
@@ -134,33 +132,32 @@ fn heading(o: &mut String, ix: &Index, s: &Stats) {
     } else {
         "spoken text only (add --stage to include speaker names and stage directions)"
     };
-    let _ = writeln!(o, "\"{}\" — {what} · {mode}", s.query);
-    let _ = writeln!(o, "Corpus: {} ({} counted words)\n", ix.corpus.seg.edition.as_str(), thousands(s.corpus_tokens));
+    o.push_str(&format!("\"{}\" — {what} · {mode}\n", s.query));
+    o.push_str(&format!("Corpus: {} ({} counted words)\n\n", ix.corpus.seg.edition.as_str(), thousands(s.corpus_tokens)));
 }
 
 /// Occurrences, spread across works, and the first and last occurrence.
 fn overview(o: &mut String, ix: &Index, s: &Stats) {
-    let _ = write!(o, "  Occurrences   {}  ({:.1} per million words", thousands(s.frequency), s.per_million);
+    o.push_str(&format!("  Occurrences   {}  ({:.1} per million words", thousands(s.frequency), s.per_million));
     if let (Some(r), Some(p)) = (s.rank, s.top_percent) {
-        let _ = write!(o, "; rank {} of {}, top {:.2}%", thousands(u64::from(r)), thousands(u64::from(s.vocab_size)), p);
+        o.push_str(&format!("; rank {} of {}, top {:.2}%", thousands(u64::from(r)), thousands(u64::from(s.vocab_size)), p));
     }
-    let _ = writeln!(o, ")");
-    let _ = writeln!(
-        o,
-        "  Works         appears in {} of {}; dispersion DP {:.3} (0 = spread like the corpus, 1 = concentrated)",
+    o.push_str(")\n");
+    o.push_str(&format!(
+        "  Works         appears in {} of {}; dispersion DP {:.3} (0 = spread like the corpus, 1 = concentrated)\n",
         s.works_containing,
         ix.corpus.seg.works.len(),
         s.dispersion_dp
-    );
+    ));
     if let Some(w) = &s.unique_work {
-        let _ = writeln!(o, "  Unique to     {w}");
+        o.push_str(&format!("  Unique to     {w}\n"));
     }
     if s.hapax {
-        let _ = writeln!(o, "  Hapax         occurs exactly once in the corpus");
+        o.push_str("  Hapax         occurs exactly once in the corpus\n");
     }
     for (label, l) in [("First", &s.first), ("Last ", &s.last)] {
         if let Some(l) = l {
-            let _ = writeln!(o, "  {label}         {}", place(ix, l));
+            o.push_str(&format!("  {label}         {}\n", place(ix, l)));
         }
     }
 }
@@ -168,63 +165,61 @@ fn overview(o: &mut String, ix: &Index, s: &Stats) {
 /// The query's place in the trie, and for a prefix the words under it.
 fn trie_facts(o: &mut String, s: &Stats) {
     let t = &s.trie;
-    let _ = writeln!(o, "\nTRIE");
-    let _ = writeln!(o, "  Depth {} · {} words start with \"{}\" · {} extend it", t.depth, thousands(u64::from(t.words_with_prefix)), s.query, thousands(u64::from(t.extensions)));
-    let _ = writeln!(
-        o,
-        "  Longest extension: {} · {} sibling branches · {:.1}% of occurrences under its parent prefix",
+    o.push_str("\nTRIE\n");
+    o.push_str(&format!("  Depth {} · {} words start with \"{}\" · {} extend it\n", t.depth, thousands(u64::from(t.words_with_prefix)), s.query, thousands(u64::from(t.extensions))));
+    o.push_str(&format!(
+        "  Longest extension: {} · {} sibling branches · {:.1}% of occurrences under its parent prefix\n",
         t.longest_extension.as_deref().unwrap_or("—"),
         t.siblings,
         t.share_of_parent * 100.0
-    );
+    ));
     if s.is_word {
         return;
     }
-    let _ = writeln!(o, "\nWORDS UNDER THE PREFIX (top {})", s.words.len().min(15));
+    o.push_str(&format!("\nWORDS UNDER THE PREFIX (top {})\n", s.words.len().min(15)));
     for (w, c) in s.words.iter().take(15) {
-        let _ = writeln!(o, "  {:<24} {:>8}", w, thousands(*c));
+        o.push_str(&format!("  {:<24} {:>8}\n", w, thousands(*c)));
     }
 }
 
 /// By genre, and the works with the highest rate.
 fn distribution(o: &mut String, ix: &Index, s: &Stats) {
-    let _ = writeln!(o, "\nBY GENRE");
+    o.push_str("\nBY GENRE\n");
     for g in &s.by_genre {
-        let _ = writeln!(o, "  {:<8} {:>8}  {:>7.2} per 10k words", g.genre, thousands(g.count), g.per_10k);
+        o.push_str(&format!("  {:<8} {:>8}  {:>7.2} per 10k words\n", g.genre, thousands(g.count), g.per_10k));
     }
     let mut works: Vec<_> = s.by_work.iter().filter(|w| w.count > 0).collect();
     works.sort_by(|a, b| b.per_10k.total_cmp(&a.per_10k));
-    let _ = writeln!(o, "\nBY WORK (highest rate first, top 12 of {})", works.len());
+    o.push_str(&format!("\nBY WORK (highest rate first, top 12 of {})\n", works.len()));
     for w in works.iter().take(12) {
         let work = &ix.corpus.seg.works[w.work as usize];
-        let _ = writeln!(
-            o,
-            "  {:<30} {:>6} {:>7.2} per 10k  ({}, {})",
+        o.push_str(&format!(
+            "  {:<30} {:>6} {:>7.2} per 10k  ({}, {})\n",
             truncate(&work.short, 30),
             thousands(w.count),
             w.per_10k,
             work.genre.as_str(),
             work.year.map_or("?".into(), |y| format!("c. {y}"))
-        );
+        ));
     }
 }
 
 /// Top speakers, collocates and the position-in-play histogram.
 fn speakers_and_collocates(o: &mut String, s: &Stats) {
-    let _ = writeln!(o, "\nTOP SPEAKERS (by count)");
+    o.push_str("\nTOP SPEAKERS (by count)\n");
     speakers_table(o, &s.top_speakers);
-    let _ = writeln!(o, "\nTOP SPEAKERS (by rate, speakers with ≥ {} words)", stats::MIN_SPEAKER_WORDS);
+    o.push_str(&format!("\nTOP SPEAKERS (by rate, speakers with ≥ {} words)\n", stats::MIN_SPEAKER_WORDS));
     speakers_table(o, &s.top_speakers_by_rate);
 
-    let _ = writeln!(o, "\nCOLLOCATES (within {} words, log-likelihood; function words left out)", stats::WINDOW);
+    o.push_str(&format!("\nCOLLOCATES (within {} words, log-likelihood; function words left out)\n", stats::WINDOW));
     for c in s.collocates.iter().take(15) {
-        let _ = writeln!(o, "  {:<16} together {:>5} of {:>7}   G² {:>8.1}", c.word, thousands(c.together), thousands(c.total), c.ll);
+        o.push_str(&format!("  {:<16} together {:>5} of {:>7}   G² {:>8.1}\n", c.word, thousands(c.together), thousands(c.total), c.ll));
     }
     let all: Vec<&str> = s.collocates_all.iter().take(10).map(|c| c.word.as_str()).collect();
-    let _ = writeln!(o, "  (with function words: {})", all.join(", "));
+    o.push_str(&format!("  (with function words: {})\n", all.join(", ")));
 
-    let _ = writeln!(o, "\nPOSITION WITHIN PLAYS (start → end, {} bins)", stats::POSITION_BINS);
-    let _ = writeln!(o, "  {}  {:?}", sparkline(&s.position_histogram), s.position_histogram);
+    o.push_str(&format!("\nPOSITION WITHIN PLAYS (start → end, {} bins)\n", stats::POSITION_BINS));
+    o.push_str(&format!("  {}  {:?}\n", sparkline(&s.position_histogram), s.position_histogram));
 }
 
 /// The first lines, with up to 40 characters of context on the left.
@@ -232,13 +227,13 @@ fn concordance(o: &mut String, ix: &Index, kw: &stats::Kwic) {
     if kw.entries.is_empty() {
         return;
     }
-    let _ = writeln!(o, "\nCONCORDANCE (first {} of {})", kw.entries.len(), thousands(kw.total));
+    o.push_str(&format!("\nCONCORDANCE (first {} of {})\n", kw.entries.len(), thousands(kw.total)));
     for e in &kw.entries {
         let chars: Vec<char> = e.before.chars().collect();
         let keep = chars.len().saturating_sub(40);
         let left: String = chars[keep..].iter().collect();
         let left = if keep > 0 { format!("…{left}") } else { left };
-        let _ = writeln!(o, "  {:>41}[{}]{:<41}  {}", left, e.matched, truncate(&e.after, 41), place(ix, &e.location));
+        o.push_str(&format!("  {:>41}[{}]{:<41}  {}\n", left, e.matched, truncate(&e.after, 41), place(ix, &e.location)));
     }
 }
 
