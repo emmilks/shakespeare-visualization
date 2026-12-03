@@ -144,7 +144,9 @@ describe("the page", () => {
     radial.checked = true;
     radial.dispatchEvent(new Event("change"));
     expect(location.search).toContain("layout=r");
-    expect($("#chart").querySelector("g.node text[transform^='rotate']")).not.toBeNull();
+    // Radial labels are horizontal and anchored by their side of the circle.
+    expect($("#chart").querySelector("g.node text[transform]")).toBeNull();
+    expect($("#chart").querySelector("g.node text[text-anchor='middle']")).not.toBeNull();
     // A radio being unchecked changes nothing.
     $<HTMLInputElement>("input[value='h']").dispatchEvent(new Event("change"));
     expect(location.search).toContain("layout=r");

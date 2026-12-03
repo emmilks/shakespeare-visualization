@@ -224,8 +224,8 @@ claude/plan.md      this file
 - Focus sets each node's opacity, stroke width and label size.
 - Complete words get a ring; node size ∝ log(subtree_count).
 - Clicking a word node searches for it; clicking a "+N more" stub calls `expand`.
-- Horizontal / radial toggle, kept in the URL as `layout=h|r`. In radial mode, labels flip on the left half so they stay
-  upright.
+- Horizontal / radial toggle, kept in the URL as `layout=h|r`. Labels are never rotated (changed 2026-12-03; they used
+  to follow their branch's angle): in radial mode every label reads left to right like the search word (see below).
 - Later fixes (2026-12-01):
   - Radial mode turns the whole tree so the target points right (3 o'clock), so the search word always reads left to
     right; the path from the root comes in from the left.
@@ -245,6 +245,14 @@ claude/plan.md      this file
     17 searches (incl. "a", "b", "t", "s" and the empty search) in both layouts: no overlaps at all; labels hidden only
     in radial "b" (25 of 376) and "t" (2 of 363). Note when measuring: at the fitted zoom of dense views (0.15–0.2×)
     `getBBox` rounds text boxes to screen pixels (multiples of 5 units), which shows false overlaps; zoom in to check.
+- Horizontal radial labels (2026-12-03), so every label reads left to right like the search word (`radialSpot`):
+  - Outward labels (leaves, stubs) start right of their node on the right half, end left of it on the left half, and
+    are centered above or below it near 12 and 6 o'clock. Labels of open nodes are centered on the incoming link just
+    inside the node (their halo cuts the link), off the ring where the neighbors' labels are.
+  - Ring spacing now compares **every** node on a ring, open ones too (a horizontal label can reach sideways into a
+    neighbor), and `radialGap` asks for the line box at 3 and 9 o'clock and the wider label's width at 12 and 6
+    (measured, `textWidth`); in between, whichever direction clears first.
+  - Measured as before (zoomed in) for the same 17 searches: no overlaps; hidden labels at most 16 of 415 ("s").
 
 ## Phase 6 — Dashboard (done)
 

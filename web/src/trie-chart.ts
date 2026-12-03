@@ -181,9 +181,10 @@ function radialTree(root: d3.HierarchyNode<Datum>, room: Room, target: number): 
   tree.each((n) => {
     if (n.depth) n.y += RADIAL_OFFSET;
   });
-  // Leaf labels stack along the arcs; if neighboring leaves are closer than a line of
-  // text, push every ring outward (by one factor, so the shape is kept).
-  const spread = radialSpread(tree, (a, b) => labelGap(a.data.focus, b.data.focus), isCollapsed);
+  // Labels are horizontal, so on a ring they can reach sideways into a neighbor (an open
+  // node's too); if neighbors on a ring are closer than their labels need, push every ring
+  // outward (by one factor, so the shape is kept).
+  const spread = radialSpread(tree, radialNeed, always);
   tree.each((n) => {
     n.y *= spread;
   });
@@ -191,7 +192,7 @@ function radialTree(root: d3.HierarchyNode<Datum>, room: Room, target: number): 
   return tree;
 }
 
-/** Turns the tree so the target points right (3 o'clock): its label is then horizontal and reads left to right. */
+/** Turns the tree so the target points right (3 o'clock): its label then reads on along the branch, into open space. */
 function turnToTarget(tree: Node, target: number): void {
   const t = tree.descendants().find(isTargetOf(target));
   if (!t || t.depth === 0) return;
@@ -205,8 +206,8 @@ function turnToTarget(tree: Node, target: number): void {
 function crowdedRadialLabels(tree: Node): Set<Node> {
   return crowdedLabels(
     tree,
-    (a, b) => labelGap(a.data.focus, b.data.focus),
-    isCollapsed,
+    radialNeed,
+    always,
     (n) => (isStub(n.data) ? n.data.more.count : n.data.subtree_count),
     (n) => !isStub(n.data) && (n.data.role === "target" || n.data.role === "path"),
   );
@@ -255,6 +256,18 @@ export class TrieChart {
         measured.set(size, h);
       }
       return h;
+    };
+    const widthProbe = this.svg.append("text").attr("visibility", "hidden").attr("aria-hidden", "true");
+    const widths = new Map<string, number>();
+    textWidth = (text, size) => {
+      const key = `${size} ${text}`;
+      let w = widths.get(key);
+      if (w === undefined) {
+        widthProbe.attr("font-size", `${size}px`).text(text);
+        w = widthProbe.node()?.getBBox().width || 0.6 * size * text.length;
+        widths.set(key, w);
+      }
+      return w;
     };
   }
 
@@ -389,6 +402,28 @@ export function fontSize(focus: number): number {
  */
 let lineBox: (size: number) => number = (size) => 1.7 * size;
 
+/** Width of a label's text at a font size; like lineBox, the chart replaces this estimate with a measurement. */
+let textWidth: (text: string, size: number) => number = (text, size) => 0.6 * size * text.length;
+
+/**
+ * Arc length wanted between two neighboring radial labels `width` px wide (the wider) and
+ * `height` px tall (the taller line box), on a ring at angle `x`. Labels are horizontal, so
+ * along the ring they need their height at 3 and 9 o'clock and their width at 12 and 6;
+ * in between, two labels clear each other once they clear in either direction.
+ */
+export function radialGap(x: number, width: number, height: number): number {
+  const across = Math.abs(Math.cos(x)); // the ring's horizontal part here
+  const along = Math.abs(Math.sin(x)); // and its vertical part
+  return Math.min(across > 1e-6 ? width / across : Infinity, along > 1e-6 ? height / along : Infinity) + 1;
+}
+
+/** Space wanted between two neighboring radial labels (`a` comes first going clockwise). */
+function radialNeed(a: Node, b: Node): number {
+  const [sa, sb] = [fontSize(a.data.focus), fontSize(b.data.focus)];
+  const width = Math.max(textWidth(label(a), sa), textWidth(label(b), sb));
+  return radialGap(a.x, width, lineBox(Math.max(sa, sb)));
+}
+
 /** Space wanted between two neighboring labels: the taller one's line box plus a pixel. */
 export function labelGap(focusA: number, focusB: number): number {
   return lineBox(fontSize(Math.max(focusA, focusB))) + 1;
@@ -403,6 +438,7 @@ function isLeaf<T>(n: PointNode<T>): boolean {
   return !n.children;
 }
 const never = () => false;
+const always = () => true;
 
 // crap4ts can only score a function whose signature is on one line.
 // prettier-ignore
@@ -487,17 +523,43 @@ interface Spot {
   dy: string;
 }
 
-/** Puts a node's label beside it, outward for leaves and stubs, inward otherwise; upright in radial mode. */
+/** Puts a node's label beside it: outward for leaves and stubs, inward otherwise. Labels are never rotated. */
 function placeLabel(text: LabelText, n: Node, layout: Layout): void {
   const outward = isCollapsed(n);
-  const s = spot(radius(n.data) + (isStub(n.data) ? 3 : 4), outward);
+  const r = radius(n.data) + (isStub(n.data) ? 3 : 4);
   // Horizontal: outward labels sit right of the node; letters of open nodes sit above-left,
   // clear of the link coming in from the left.
-  if (layout === "h") return setSpot(text, s, outward ? 1 : -1, null);
-  // Radial: rotated along the node's angle and flipped on the left half, so labels stay upright.
-  const angle = (n.x * 180) / Math.PI - 90;
-  const left = n.x > Math.PI;
-  setSpot(text, s, outward !== left ? 1 : -1, `rotate(${round(left ? angle + 180 : angle)})`);
+  if (layout === "h") return setSpot(text, spot(r, outward), outward ? 1 : -1);
+  const size = fontSize(n.data.focus);
+  const s = radialSpot(n.x, r, textWidth(label(n), size), size, outward);
+  text.attr("x", round(s.x)).attr("y", round(s.y)).attr("dy", s.dy).attr("text-anchor", s.anchor);
+}
+
+/** Where a radial label goes relative to its node, and which end of the text is there. */
+export interface RadialSpot {
+  x: number;
+  y: number;
+  dy: string;
+  anchor: "start" | "middle" | "end";
+}
+
+/**
+ * A horizontal label for the radial node at angle `x` (radians clockwise from 12 o'clock),
+ * `r` px from its center, for text `width` px wide and `size` px high. Outward labels
+ * continue the branch: they start right of a node on the right half, end left of one on
+ * the left half, and are centered above or below one near the top or bottom. Labels of
+ * open nodes are centered on the link coming in, just inside the node (their halo cuts
+ * the link), which keeps them off the ring where their neighbors' labels are.
+ */
+export function radialSpot(x: number, r: number, width: number, size: number, outward: boolean): RadialSpot {
+  const ux = Math.sin(x);
+  const uy = -Math.cos(x);
+  if (outward) {
+    const anchor = ux > 0.3 ? "start" : ux < -0.3 ? "end" : "middle";
+    return { x: r * ux, y: r * uy, dy: `${(0.32 + 0.5 * uy).toFixed(2)}em`, anchor };
+  }
+  const d = r - 2 + 0.5 * (width * Math.abs(ux) + size * Math.abs(uy));
+  return { x: -d * ux, y: -d * uy, dy: "0.32em", anchor: "middle" };
 }
 
 /** Outward labels are centered on the node's line; letters of open nodes sit beside the incoming link, not on it. */
@@ -506,9 +568,8 @@ function spot(r: number, outward: boolean): Spot {
 }
 
 /** `side` 1 puts the label after the node (reading direction), -1 before it. */
-function setSpot(text: LabelText, s: Spot, side: number, transform: string | null): void {
+function setSpot(text: LabelText, s: Spot, side: number): void {
   text
-    .attr("transform", transform)
     .attr("x", side * s.dist)
     .attr("y", s.y)
     .attr("dy", s.dy)

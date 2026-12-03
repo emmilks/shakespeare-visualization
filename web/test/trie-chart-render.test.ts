@@ -76,14 +76,15 @@ describe("TrieChart", () => {
     expect(events.search).toHaveBeenCalledTimes(2);
   });
 
-  it("turns the radial tree so the target reads left to right", () => {
-    const { chart, byLabel } = setup();
+  it("draws radial labels unrotated, with the tree turned so the target points right", () => {
+    const { el, chart, byLabel } = setup();
     chart.render(view(), "r", true);
-    expect(byLabel("lov").querySelector("text")!.getAttribute("transform")).toBe("rotate(0)");
-    const transforms = ["lover", "la", "lu", "+3"].map((l) =>
-      byLabel(l).querySelector("text")!.getAttribute("transform"),
-    );
-    expect(transforms.every((t) => t?.startsWith("rotate("))).toBe(true);
+    expect(el.querySelectorAll("g.node text[transform]")).toHaveLength(0);
+    // The target points right, and the label of its open node sits on the link coming in from the left.
+    const target = byLabel("lov").querySelector("text")!;
+    expect(target.getAttribute("text-anchor")).toBe("middle");
+    expect(Number(target.getAttribute("x"))).toBeLessThan(0);
+    expect(Number(target.getAttribute("y"))).toBeCloseTo(0);
   });
 
   it("leaves the radial tree unturned when the target is the root", () => {
