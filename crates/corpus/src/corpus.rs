@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::ids::to_u32;
 use crate::segment::{segment, Kind, Segmented};
 use crate::tokenize::tokenize_into;
 
@@ -33,14 +34,14 @@ impl Corpus {
                 let id = match word_ids.get(&word) {
                     Some(&id) => id,
                     None => {
-                        let id = vocab.len() as u32;
+                        let id = to_u32(vocab.len());
                         vocab.push(word.clone());
                         word_ids.insert(word, id);
                         id
                     }
                 };
                 tokens.push(id);
-                token_chunk.push(ci as u32);
+                token_chunk.push(to_u32(ci));
             }
         }
 

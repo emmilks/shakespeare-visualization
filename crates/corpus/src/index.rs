@@ -2,6 +2,7 @@
 //! ranks, postings, work/genre/speaker totals and the trie. Built in one pass
 //! when the corpus is loaded (in the browser, from `corpus.bin`).
 
+use crate::ids::to_u32;
 use crate::corpus::Corpus;
 use crate::segment::{Chunk, Kind, Work};
 use crate::trie::Trie;
@@ -110,7 +111,7 @@ impl Index {
             let rank = n.powf(i as f64 / (points - 1).max(1) as f64).round() as usize;
             let rank = rank.clamp(1, counts.len());
             if out.last().map(|&(r, _)| r as usize) != Some(rank) {
-                out.push((rank as u32, counts[rank - 1]));
+                out.push((to_u32(rank), counts[rank - 1]));
             }
         }
         out
@@ -140,7 +141,7 @@ impl Tallies {
         };
         for (i, (&w, &kind)) in corpus.tokens.iter().zip(token_kind).enumerate() {
             let chunk = &corpus.seg.chunks[corpus.token_chunk[i] as usize];
-            t.add(i as u32, w as usize, kind, chunk);
+            t.add(to_u32(i), w as usize, kind, chunk);
         }
         // Works without tokens get an empty range.
         for r in t.work_ranges.iter_mut().filter(|r| r.0 == u32::MAX) {
@@ -191,14 +192,14 @@ struct Ranking {
 
 impl Ranking {
     fn of(counts: &[u64]) -> Ranking {
-        let mut order: Vec<u32> = (0..counts.len() as u32).filter(|&w| counts[w as usize] > 0).collect();
+        let mut order: Vec<u32> = (0..to_u32(counts.len())).filter(|&w| counts[w as usize] > 0).collect();
         order.sort_by(|&a, &b| counts[b as usize].cmp(&counts[a as usize]).then(a.cmp(&b)));
         let sorted: Vec<u64> = order.iter().map(|&w| counts[w as usize]).collect();
         let mut rank = vec![0u32; counts.len()];
         for (&w, &c) in order.iter().zip(&sorted) {
             // A tie shares the rank of the first word with that count.
-            rank[w as usize] = sorted.partition_point(|&s| s > c) as u32 + 1;
+            rank[w as usize] = to_u32(sorted.partition_point(|&s| s > c)) + 1;
         }
-        Ranking { rank, sorted, size: order.len() as u32 }
+        Ranking { rank, sorted, size: to_u32(order.len()) }
     }
 }

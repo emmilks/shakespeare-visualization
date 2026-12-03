@@ -5,6 +5,8 @@
 //! stage directions. A word belongs to the trie if it is counted in mode 1;
 //! a node whose `subtree_words[0]` is 0 only exists when stage text is shown.
 
+use crate::ids::to_u32;
+
 /// Index into [`Trie::nodes`]. The root is node 0.
 pub type NodeId = u32;
 
@@ -54,7 +56,7 @@ impl Trie {
         for (id, word) in vocab.iter().enumerate().filter(|&(id, _)| counts[1][id] > 0) {
             let at = word.chars().fold(0, |at, ch| trie.child_or_insert(at, ch));
             let node = &mut trie.nodes[at as usize];
-            node.word = Some(id as u32);
+            node.word = Some(to_u32(id));
             node.count = [counts[0][id], counts[1][id]];
         }
         trie.accumulate();
@@ -67,7 +69,7 @@ impl Trie {
         match kids.binary_search_by(|&k| self.nodes[k as usize].ch.cmp(&ch)) {
             Ok(pos) => kids[pos],
             Err(pos) => {
-                let new_id = self.nodes.len() as NodeId;
+                let new_id: NodeId = to_u32(self.nodes.len());
                 self.nodes.push(Node::new(ch, at, self.nodes[at as usize].depth + 1));
                 self.nodes[at as usize].children.insert(pos, new_id);
                 new_id

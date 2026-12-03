@@ -38,6 +38,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::ids::{to_u16, to_u32};
 use crate::normalize::{norm_title, parse_number};
 use crate::works::{self, Genre, WorkKind};
 
@@ -217,7 +218,7 @@ fn segment_work(
     ws: &WorkStart,
     end: usize,
 ) -> Work {
-    let id = out.works.len() as u16;
+    let id = to_u16(out.works.len());
     let mut work = new_work(&out.lines, ws, end, id, &mut out.warnings);
     let mut ctx = Ctx {
         lines: &out.lines,
@@ -234,7 +235,7 @@ fn segment_work(
     }
     let after_title = ws.title_line + 1;
     match work.kind {
-        WorkKind::Play => work.body_line = segment_play_work(&mut ctx, &ws.title, after_title, end) as u32,
+        WorkKind::Play => work.body_line = to_u32(segment_play_work(&mut ctx, &ws.title, after_title, end)),
         WorkKind::Sonnets | WorkKind::Poem => segment_poem(&mut ctx, after_title, end),
     }
     work
@@ -259,9 +260,9 @@ fn new_work(lines: &[String], ws: &WorkStart, end: usize, id: u16, warnings: &mu
         genre: meta.map_or(Genre::Unknown, |m| m.genre),
         year: meta.map(|m| m.year),
         kind: meta.map_or_else(guess, |m| m.kind),
-        first_line: ws.first_line as u32,
-        body_line: ws.title_line as u32 + 1,
-        end_line: end as u32,
+        first_line: to_u32(ws.first_line),
+        body_line: to_u32(ws.title_line) + 1,
+        end_line: to_u32(end),
     }
 }
 
@@ -300,7 +301,7 @@ fn strip_boilerplate<'a>(raw: &'a str, edition: Edition, warnings: &mut Vec<Stri
             "Neither Gutenberg START/END markers nor 1994 copyright notices found; reading the whole file.".into(),
         );
     }
-    let offset = raw[..start].matches('\n').count() as u32;
+    let offset = to_u32(raw[..start].matches('\n').count());
     (&raw[start..end], offset)
 }
 
@@ -841,7 +842,7 @@ impl Ctx<'_> {
                 scene,
                 speaker,
                 kind,
-                line: line as u32,
+                line: to_u32(line),
                 start,
                 text: text.to_string(),
             });
@@ -849,7 +850,7 @@ impl Ctx<'_> {
     }
 
     fn speaker_id(&mut self, name: String) -> u32 {
-        let next = self.speakers.len() as u32;
+        let next = to_u32(self.speakers.len());
         let key = (self.work, name);
         if let Some(&id) = self.speaker_ids.get(&key) {
             return id;
@@ -866,9 +867,9 @@ fn offset_in(line: &str, part: &str) -> u32 {
     let base = line.as_ptr() as usize;
     let p = part.as_ptr() as usize;
     if p >= base && p + part.len() <= base + line.len() {
-        (p - base) as u32
+        to_u32(p - base)
     } else {
-        line.find(part).unwrap_or(0) as u32
+        to_u32(line.find(part).unwrap_or(0))
     }
 }
 
@@ -1089,10 +1090,10 @@ fn note_speech(ctx: &mut Ctx, layout: &Layout, st: &mut PlayState, line: &PlayLi
     }
     let bracketed = line.t.starts_with('[');
     if line.para_start && line.ind > layout.cont_indent && !bracketed {
-        ctx.review.indented_text_starts.push((ctx.work, line.i as u32));
+        ctx.review.indented_text_starts.push((ctx.work, to_u32(line.i)));
     }
     if st.speaker.is_none() && !bracketed {
-        ctx.review.unattributed_text.push((ctx.work, line.i as u32));
+        ctx.review.unattributed_text.push((ctx.work, to_u32(line.i)));
     }
 }
 

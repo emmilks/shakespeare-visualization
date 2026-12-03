@@ -52,9 +52,10 @@ impl Role {
     }
 }
 
-/// Focus for a node `distance` edges away from the target.
+/// Focus for a node `distance` edges away from the target. Beyond `i32::MAX` edges
+/// (never, in practice) the power is 0, so the focus stays at its 0.15 floor.
 pub fn focus(distance: usize) -> f64 {
-    0.85f64.powi(distance as i32).max(0.15)
+    0.85f64.powi(i32::try_from(distance).unwrap_or(i32::MAX)).max(0.15)
 }
 
 /// Children of `id` that have words in mode `m`, strongest first.
@@ -323,6 +324,11 @@ mod tests {
         let mut names1 = Vec::new();
         all(get(&v1, "root"), &mut names1);
         assert!(names1.contains(&"e".to_string()));
+    }
+
+    #[test]
+    fn focus_stays_at_its_floor_however_far() {
+        assert_eq!(focus(usize::MAX), 0.15);
     }
 
     #[test]

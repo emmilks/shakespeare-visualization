@@ -20,6 +20,7 @@
 //! not stored separately: it is the slice `start..start+length` of its line.
 //! Everything derived (postings, trie, counts) is rebuilt on load by [`crate::Index`].
 
+use crate::ids::{to_u16, to_u32};
 use crate::corpus::Corpus;
 use crate::segment::{Chunk, Edition, Kind, Review, Segmented, Speaker, Work};
 use crate::tokenize::tokenize_spans;
@@ -231,7 +232,7 @@ impl<'a> Reader<'a> {
     }
 
     fn len(&mut self) -> Result<usize> {
-        let n = self.uv()? as usize;
+        let n = usize::try_from(self.uv()?).map_err(|_| FormatError::ImplausibleLength)?;
         // Guard against absurd counts from a corrupt file.
         if n > self.buf.len() * 8 + 16 {
             return Err(FormatError::ImplausibleLength);
@@ -320,7 +321,7 @@ impl Corpus {
         let (vocab, tokens) = r.vocab_and_tokens()?;
         let token_chunk = token_chunks(&stored, tokens.len())?;
         attach_texts(&mut seg, &stored)?;
-        let word_ids = vocab.iter().enumerate().map(|(i, w)| (w.clone(), i as u32)).collect();
+        let word_ids = vocab.iter().enumerate().map(|(i, w)| (w.clone(), to_u32(i))).collect();
         let corpus = Corpus { seg, vocab, word_ids, tokens, token_chunk };
         corpus.check_tokens()?;
         Ok(corpus)
@@ -412,7 +413,7 @@ impl<'a> Reader<'a> {
         let kind = self.code(work_kind_from)?;
         let [first_line, body_line, end_line] = self.u32s()?;
         let year = (year != 0).then_some(year);
-        Ok(Work { id: id as u16, title, short, genre, year, kind, first_line, body_line, end_line })
+        Ok(Work { id: to_u16(id), title, short, genre, year, kind, first_line, body_line, end_line })
     }
 
     fn speaker(&mut self, _: usize) -> Result<Speaker> {
@@ -474,7 +475,7 @@ impl<'a> Reader<'a> {
 /// Rebuilds the token -> chunk map from each chunk's token count.
 fn token_chunks(stored: &[StoredChunk], n_tokens: usize) -> Result<Vec<u32>> {
     let token_chunk: Vec<u32> =
-        stored.iter().enumerate().flat_map(|(ci, s)| std::iter::repeat_n(ci as u32, s.tokens)).collect();
+        stored.iter().enumerate().flat_map(|(ci, s)| std::iter::repeat_n(to_u32(ci), s.tokens)).collect();
     if token_chunk.len() != n_tokens {
         return Err(FormatError::ChunkTokenCounts);
     }

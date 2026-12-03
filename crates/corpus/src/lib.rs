@@ -10,6 +10,7 @@
 
 pub mod binfmt;
 pub mod corpus;
+mod ids;
 pub mod index;
 pub mod json;
 pub mod normalize;

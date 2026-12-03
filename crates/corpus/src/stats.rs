@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use crate::ids::{to_u16, to_u32};
 use crate::index::{genre_index, mode, Index, GENRES};
 use crate::json::Json;
 use crate::segment::Kind;
@@ -236,7 +237,7 @@ pub fn compute(ix: &Index, q: &Query, include_stage: bool) -> Stats {
     let f = positions.len() as u64;
     let n = ix.totals[m];
     let occ = Occurrences::tally(ix, &positions);
-    let works_containing = occ.per_work.iter().filter(|&&c| c > 0).count() as u32;
+    let works_containing = to_u32(occ.per_work.iter().filter(|&&c| c > 0).count());
     let (top_speakers, top_speakers_by_rate) = speaker_tables(ix, &occ.per_speaker);
     let rank = q.is_word.then(|| ix.rank[m][q.words[0] as usize]);
     let vocab_size = ix.vocab_size[m];
@@ -251,7 +252,7 @@ pub fn compute(ix: &Index, q: &Query, include_stage: bool) -> Stats {
         rank,
         vocab_size,
         top_percent: rank.map(|r| 100.0 * f64::from(r) / f64::from(vocab_size.max(1))),
-        distinct_words: q.words.len() as u32,
+        distinct_words: to_u32(q.words.len()),
         words: prefix_words(ix, q, m),
         by_work: by_work(ix, &occ.per_work, m),
         by_genre: by_genre(ix, &occ.per_work, m),
@@ -316,7 +317,7 @@ fn prefix_words(ix: &Index, q: &Query, m: usize) -> Vec<(String, u64)> {
 fn by_work(ix: &Index, per_work: &[u64], m: usize) -> Vec<WorkCount> {
     let row = |(w, &count): (usize, &u64)| {
         let tokens = ix.work_totals[m][w];
-        WorkCount { work: w as u16, count, tokens, per_10k: rate(count, tokens, 10_000.0) }
+        WorkCount { work: to_u16(w), count, tokens, per_10k: rate(count, tokens, 10_000.0) }
     };
     per_work.iter().enumerate().map(row).collect()
 }
@@ -390,7 +391,7 @@ fn trie_facts(ix: &Index, q: &Query, m: usize) -> TrieFacts {
     let t = &ix.trie;
     let node = t.node(q.node);
     let parent = t.node(node.parent);
-    let siblings = parent.children.iter().filter(|&&c| c != q.node && t.node(c).subtree_words[m] > 0).count() as u32;
+    let siblings = to_u32(parent.children.iter().filter(|&&c| c != q.node && t.node(c).subtree_words[m] > 0).count());
     let longest = t
         .longest_under(q.node, m)
         .filter(|&l| !(q.is_word && l == q.node))
@@ -606,7 +607,7 @@ pub fn corpus_summary(ix: &Index) -> Json {
         .enumerate()
         .map(|(w, work)| {
             Json::Obj(vec![
-                ("id", Json::int(w as u32)),
+                ("id", Json::int(to_u32(w))),
                 ("title", Json::str(&work.title)),
                 ("short", Json::str(&work.short)),
                 ("genre", Json::str(work.genre.as_str())),
