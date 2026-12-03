@@ -18,8 +18,8 @@ Rust, compiled to WASM so everything runs in the browser.
 
 ## Prerequisites
 
-Rust (stable), the `wasm32-unknown-unknown` target, `wasm-pack`, Node.js LTS. `curl` is used once to download the
-text (it ships with Windows 10+).
+Rust (stable), the `wasm32-unknown-unknown` target, `wasm-pack`, Node.js LTS. `ingest` downloads the text once itself
+(with the `ureq` crate).
 
 ## Phase 1: build and check the corpus
 

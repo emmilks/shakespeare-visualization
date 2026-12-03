@@ -7,3 +7,4 @@ license.workspace = true
 
 [dependencies]
 corpus = { path = "../corpus" }
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }

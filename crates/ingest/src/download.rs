@@ -1,19 +1,18 @@
-//! One-time download of eBook #100. Uses the `curl` that ships with Windows 10+,
-//! macOS and most Linux distributions, so the project needs no HTTP crate.
+//! One-time download of eBook #100 with `ureq` (a small blocking HTTP client, with
+//! rustls for HTTPS).
 //!
 //! Sources are tried in order. The MIT OpenCourseWare copy is the 1994 Gutenberg
 //! edition (Etext #100); it is a fallback for when gutenberg.org is unavailable.
 //! The URL actually used is recorded next to the text in `pg100.source.txt`.
 //!
-//! curl is run without `--retry` on purpose: curl treats 503 as retryable and
-//! honours the server's Retry-After header, which during Gutenberg maintenance
-//! can be long enough to look like a hang. Instead every attempt has hard time
-//! limits, and once a host fails, its other URLs are skipped.
+//! Nothing is retried on purpose: during Gutenberg maintenance the server answers
+//! 503 with a Retry-After long enough to look like a hang. Instead every attempt has
+//! hard time limits, and once a host fails, its other URLs are skipped.
 
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::process::Command;
+use std::time::Duration;
 
 const URLS: &[&str] = &[
     "https://www.gutenberg.org/cache/epub/100/pg100.txt",
@@ -26,6 +25,9 @@ const USER_AGENT: &str = "shakespeare-visualization/0.1 (personal project; one-t
 /// Smallest plausible size of the complete works; anything smaller is an error page.
 const MIN_BYTES: u64 = 1_000_000;
 
+/// Largest download accepted (the complete works are about 5.5 MB).
+const MAX_BYTES: u64 = 50_000_000;
+
 /// The source to fetch by hand when every download fails.
 const MANUAL_URL: &str = URLS[URLS.len() - 1];
 
@@ -33,8 +35,8 @@ fn host(url: &str) -> &str {
     url.split("://").nth(1).unwrap_or(url).split('/').next().unwrap_or(url)
 }
 
-/// Fetches a URL into a file. The outer error means the fetcher could not run at all;
-/// the inner one that this source failed.
+/// Fetches a URL into a file. The outer error (writing the file) stops everything; the
+/// inner one means that this source failed.
 type Fetch<'a> = dyn FnMut(&str, &Path) -> std::io::Result<Result<(), String>> + 'a;
 
 /// Downloads the text to `path` unless it is already there (or `refresh` is set).
@@ -42,21 +44,26 @@ pub fn ensure(path: &Path, refresh: bool) -> Result<(), String> {
     if path.exists() && !refresh {
         return Ok(());
     }
-    download(path, URLS, &mut curl)
+    download(path, URLS, &mut http_get)
 }
 
-/// Runs curl with hard time limits (see the module docs).
-fn curl(url: &str, out: &Path) -> std::io::Result<Result<(), String>> {
-    let status = Command::new("curl")
-        .args(["--location", "--fail", "--silent", "--show-error"])
-        // Give up quickly on unreachable hosts and stalled transfers.
-        .args(["--connect-timeout", "15", "--max-time", "300"])
-        .args(["--speed-limit", "1000", "--speed-time", "30"])
-        .args(["--user-agent", USER_AGENT, "--output"])
-        .arg(out)
-        .arg(url)
-        .status()?;
-    Ok(status.success().then_some(()).ok_or(format!("curl failed ({status})")))
+/// Downloads `url` into `out` with hard time limits (see the module docs). Redirects are
+/// followed; an error status, a network error or a timeout fails this source.
+fn http_get(url: &str, out: &Path) -> io::Result<Result<(), String>> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .user_agent(USER_AGENT)
+        // Give up quickly on unreachable hosts and silent servers, and on the whole after 5 minutes.
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_global(Some(Duration::from_secs(300)))
+        .build()
+        .into();
+    let body =
+        agent.get(url).call().and_then(|mut response| response.body_mut().with_config().limit(MAX_BYTES).read_to_vec());
+    match body {
+        Ok(bytes) => fs::write(out, bytes).map(Ok),
+        Err(e) => Ok(Err(e.to_string())),
+    }
 }
 
 /// Tries each source in turn until one gives a plausible file; once a host fails, its
@@ -108,12 +115,17 @@ fn attempt(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch, errors: &mut V
         errors.push(format!("{url}: {why}"));
         Ok(false)
     };
-    // stdout is line-buffered, so this line shows before curl starts.
+    // stdout is line-buffered, so this line shows before the download starts.
     println!("Downloading {url} ...");
     remove_part(tmp)?;
-    // A fetcher that can't run (no curl) has written nothing, so there is no partial file to remove.
+    // The download can't be saved: no other source would do better. A partial file is
+    // removed by the next run.
     let fetched = fetch(url, tmp).map_err(|e| {
-        format!("could not run curl: {e}\nDownload {MANUAL_URL} by hand and save it as {}", path.display())
+        format!(
+            "could not save {}: {e}\nDownload {MANUAL_URL} by hand and save it as {}",
+            tmp.display(),
+            path.display()
+        )
     })?;
     if let Err(why) = fetched {
         return fail(why);
@@ -137,7 +149,7 @@ mod tests {
     const URLS: &[&str] = &["https://a.test/1", "https://a.test/2", "https://b.test/3"];
 
     /// A fetcher that answers from a list of outcomes (`Some(bytes)` writes a file of that
-    /// size, `None` fails like curl) and records the URLs it was asked for.
+    /// size, `None` fails like an HTTP error) and records the URLs it was asked for.
     fn fake(
         outcomes: Vec<Option<usize>>,
         asked: &mut Vec<String>,
@@ -147,7 +159,7 @@ mod tests {
             asked.push(url.to_string());
             match outcomes.next().flatten() {
                 Some(size) => fs::write(out, vec![b'x'; size]).map(Ok),
-                None => Ok(Err("curl failed (exit code: 22)".into())),
+                None => Ok(Err("http status: 404".into())),
             }
         }
     }
@@ -180,16 +192,16 @@ mod tests {
     }
 
     #[test]
-    fn a_fetcher_that_cannot_run_stops_at_once() {
-        let dir = temp_dir("download-nocurl");
+    fn a_download_that_cannot_be_saved_stops_at_once() {
+        let dir = temp_dir("download-nosave");
         let path = dir.join("pg100.txt");
         let mut calls = 0;
         let mut broken = |_: &str, _: &Path| -> std::io::Result<Result<(), String>> {
             calls += 1;
-            Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no curl"))
+            Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "access denied"))
         };
         let err = download(&path, URLS, &mut broken).unwrap_err();
-        assert!(err.starts_with("could not run curl: no curl\nDownload "), "{err}");
+        assert!(err.starts_with("could not save ") && err.contains("access denied\nDownload "), "{err}");
         assert_eq!(calls, 1);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -213,6 +225,59 @@ mod tests {
         let mut asked = Vec::new();
         let err = download(&path, URLS, &mut fake(vec![Some(MIN_BYTES as usize)], &mut asked)).unwrap_err();
         assert!(err.starts_with("writing ") && err.contains("pg100.source.txt"), "{err}");
+        fs::remove_dir_all(&dir).expect("remove the test folder");
+    }
+
+    /// Serves one HTTP request on localhost with `response` (status line, headers and
+    /// body) and returns the URL to ask for.
+    fn serve_once(response: &'static str) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/pg100.txt", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0; 1024];
+            while !request.ends_with(b"\r\n\r\n") {
+                let n = stream.read(&mut buf).unwrap();
+                request.extend_from_slice(&buf[..n]);
+            }
+            stream.write_all(response.as_bytes()).unwrap();
+        });
+        url
+    }
+
+    #[test]
+    fn http_get_saves_the_body() {
+        let dir = temp_dir("download-http");
+        let out = dir.join("pg100.txt.part");
+        let url = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
+        http_get(&url, &out).expect("can write").expect("served");
+        assert_eq!(fs::read_to_string(&out).unwrap(), "hello");
+        fs::remove_dir_all(&dir).expect("remove the test folder");
+    }
+
+    #[test]
+    fn http_get_fails_the_source_on_an_error_status_or_no_server() {
+        let dir = temp_dir("download-http-fail");
+        let out = dir.join("pg100.txt.part");
+        let url = serve_once("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let why = http_get(&url, &out).expect("nothing to write").unwrap_err();
+        assert!(why.contains("404"), "{why}");
+        // A port nobody listens on any more.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        assert!(http_get(&format!("http://{closed}/"), &out).expect("nothing to write").is_err());
+        assert!(!out.exists());
+        fs::remove_dir_all(&dir).expect("remove the test folder");
+    }
+
+    #[test]
+    fn http_get_reports_a_file_it_cannot_write() {
+        let dir = temp_dir("download-http-write");
+        let out = dir.join("pg100.txt.part");
+        fs::create_dir_all(&out).unwrap();
+        let url = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
+        assert!(http_get(&url, &out).is_err());
         fs::remove_dir_all(&dir).expect("remove the test folder");
     }
 
