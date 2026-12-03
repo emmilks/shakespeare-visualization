@@ -82,7 +82,8 @@ export class Api {
 
   /** Options left out (or 0) use the Rust defaults. */
   trieView(query: string, includeStage = false, o: TrieViewOptions = {}): Promise<TrieView> {
-    return this.call("trie_view", query, includeStage, o.siblings ?? 0, o.depth ?? 0, o.children ?? 0, o.maxNodes ?? 0);
+    const sizes = [o.siblings, o.depth, o.children, o.maxNodes].map((v) => v ?? 0);
+    return this.call("trie_view", query, includeStage, ...sizes);
   }
 
   /** The next level under a "+N more" stub; pass the view's target id to keep focus consistent. */
