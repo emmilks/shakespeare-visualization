@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use corpus::stats::{self, Location, Resolved, SpeakerCount, Stats};
 use corpus::Index;
 
+#[derive(Debug, PartialEq)]
 pub struct StatsArgs {
     pub query: String,
     pub stage: bool,
