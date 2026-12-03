@@ -291,11 +291,7 @@ fn strip_boilerplate<'a>(raw: &'a str, edition: Edition, warnings: &mut Vec<Stri
         None => 0,
     };
     let end_markers = ["*** END OF", "End of this Etext", "End of the Project Gutenberg", "End of Project Gutenberg"];
-    let end = end_markers
-        .iter()
-        .filter_map(|m| raw[start..].find(m))
-        .min()
-        .map_or(raw.len(), |i| start + i);
+    let end = end_markers.iter().filter_map(|m| raw[start..].find(m)).min().map_or(raw.len(), |i| start + i);
     if edition == Edition::Unknown {
         warnings.push(
             "Neither Gutenberg START/END markers nor 1994 copyright notices found; reading the whole file.".into(),
@@ -446,9 +442,8 @@ fn find_play_body(lines: &[String], from: usize, end: usize, title: &str, warnin
         ));
         return i;
     }
-    warnings.push(format!(
-        "\"{title}\": could not find where the play text starts; counting everything after the title."
-    ));
+    warnings
+        .push(format!("\"{title}\": could not find where the play text starts; counting everything after the title."));
     from
 }
 
@@ -479,7 +474,11 @@ fn parse_heading(line: &str) -> Option<Heading> {
 /// Typo-tolerant: the 1994 edition has "ACT Il." with a lowercase L for II.
 fn fix_roman_typo(w: &str) -> String {
     let typo = w.len() <= 5 && w.contains('l') && w.chars().all(|c| "IVXl.".contains(c));
-    if typo { w.replace('l', "I") } else { w.to_string() }
+    if typo {
+        w.replace('l', "I")
+    } else {
+        w.to_string()
+    }
 }
 
 fn heading_number(w: &str) -> Option<u8> {
@@ -543,7 +542,8 @@ fn whole_line_name(t: &str) -> Option<(&str, &str)> {
     let name = t.strip_suffix('.')?;
     let inner_ok = name.find(". ").is_none_or(|d| {
         let before = &name[..d];
-        before.chars().all(|c| c.is_ascii_digit()) || matches!(before.to_uppercase().as_str(), "MRS" | "MR" | "ST" | "DR" | "M")
+        before.chars().all(|c| c.is_ascii_digit())
+            || matches!(before.to_uppercase().as_str(), "MRS" | "MR" | "ST" | "DR" | "M")
     });
     (inner_ok && valid_name(name)).then_some((name.trim(), ""))
 }
@@ -610,11 +610,44 @@ fn contains_strong_direction(t: &str) -> bool {
 /// Words that are common in speech or songs (music, within, above, comes…) are
 /// deliberately left out.
 const DIRECTION_VOCAB: &[&str] = &[
-    "enters", "enter", "exit", "exeunt", "re-enter", "sits", "riseth", "passes", "pass", "appears",
-    "descends", "ascends", "kneels", "flourish", "alarum", "alarums", "trumpet", "trumpets",
-    "drum", "drums", "horns", "aside", "parley", "marcheth", "attending", "attended", "discovered",
-    "unseen", "throws", "vanishes", "beaten", "retires", "manet", "dumb", "curtains", "leap",
-    "leaps", "converse",
+    "enters",
+    "enter",
+    "exit",
+    "exeunt",
+    "re-enter",
+    "sits",
+    "riseth",
+    "passes",
+    "pass",
+    "appears",
+    "descends",
+    "ascends",
+    "kneels",
+    "flourish",
+    "alarum",
+    "alarums",
+    "trumpet",
+    "trumpets",
+    "drum",
+    "drums",
+    "horns",
+    "aside",
+    "parley",
+    "marcheth",
+    "attending",
+    "attended",
+    "discovered",
+    "unseen",
+    "throws",
+    "vanishes",
+    "beaten",
+    "retires",
+    "manet",
+    "dumb",
+    "curtains",
+    "leap",
+    "leaps",
+    "converse",
 ];
 
 /// For a line set apart from the speech indent: is it a direction rather than a song or letter?
@@ -638,26 +671,67 @@ fn clean_name(s: &str) -> String {
 
 /// First words that always start a stage direction.
 const STRONG_DIRECTIONS: &[&str] = &[
-    "enter", "re-enter", "reenter", "exit", "exeunt", "manet", "manent", "flourish", "sennet",
-    "tucket", "hautboys", "alarum", "alarums", "excursions",
+    "enter",
+    "re-enter",
+    "reenter",
+    "exit",
+    "exeunt",
+    "manet",
+    "manent",
+    "flourish",
+    "sennet",
+    "tucket",
+    "hautboys",
+    "alarum",
+    "alarums",
+    "excursions",
 ];
 
 /// First words that start a direction when the line is set apart from speech.
 const WEAK_DIRECTIONS: &[&str] = &[
-    "music", "thunder", "lightning", "drum", "drums", "trumpet", "trumpets", "sound", "sounds",
-    "retreat", "shout", "shouts", "noise", "storm", "dies", "sings", "song", "kneels", "they",
-    "cornets", "dance", "knocking", "knock", "knocks", "bell", "horns", "within", "alarm",
-    "alarms", "march", "loud", "solemn", "aside",
+    "music",
+    "thunder",
+    "lightning",
+    "drum",
+    "drums",
+    "trumpet",
+    "trumpets",
+    "sound",
+    "sounds",
+    "retreat",
+    "shout",
+    "shouts",
+    "noise",
+    "storm",
+    "dies",
+    "sings",
+    "song",
+    "kneels",
+    "they",
+    "cornets",
+    "dance",
+    "knocking",
+    "knock",
+    "knocks",
+    "bell",
+    "horns",
+    "within",
+    "alarm",
+    "alarms",
+    "march",
+    "loud",
+    "solemn",
+    "aside",
 ];
 
 /// Action verbs that, after a wide gap at the end of a spoken line, mark a
 /// right-aligned direction (1994 edition: `Farewell.          Exit`).
 const ACTION_WORDS: &[&str] = &[
-    "dies", "die", "kneels", "kneel", "kisses", "kiss", "gives", "give", "giving", "strikes",
-    "strike", "stabs", "stab", "sings", "reads", "draws", "drinks", "sleeps", "wakes", "falls",
-    "rises", "weeps", "embraces", "fight", "fights", "wrestle", "play", "plays", "sits", "sit",
-    "stands", "kills", "retires", "offers", "takes", "throws", "beats", "points", "whispers",
-    "writes", "aside", "kisses", "beckons", "bows", "faints", "swoons", "descends", "ascends",
+    "dies", "die", "kneels", "kneel", "kisses", "kiss", "gives", "give", "giving", "strikes", "strike", "stabs",
+    "stab", "sings", "reads", "draws", "drinks", "sleeps", "wakes", "falls", "rises", "weeps", "embraces", "fight",
+    "fights", "wrestle", "play", "plays", "sits", "sit", "stands", "kills", "retires", "offers", "takes", "throws",
+    "beats", "points", "whispers", "writes", "aside", "kisses", "beckons", "bows", "faints", "swoons", "descends",
+    "ascends",
 ];
 
 /// Words that start a right-aligned direction only after a very wide gap
@@ -665,11 +739,7 @@ const ACTION_WORDS: &[&str] = &[
 const PRONOUN_STARTS: &[&str] = &["he", "she", "they", "the", "a", "both", "all", "here", "it"];
 
 fn first_word_lower(t: &str) -> String {
-    t.split_whitespace()
-        .next()
-        .unwrap_or("")
-        .trim_matches(|c: char| !c.is_alphanumeric() && c != '-')
-        .to_lowercase()
+    t.split_whitespace().next().unwrap_or("").trim_matches(|c: char| !c.is_alphanumeric() && c != '-').to_lowercase()
 }
 
 /// If `text` ends with a right-aligned direction after a gap of spaces, returns
@@ -1209,12 +1279,7 @@ mod tests {
     }
 
     fn hanging() -> Layout {
-        Layout {
-            speaker_indent: 2,
-            cont_indent: 4,
-            hanging: true,
-            mixed_names: vec!["Ham".into(), "1. Watch".into()],
-        }
+        Layout { speaker_indent: 2, cont_indent: 4, hanging: true, mixed_names: vec!["Ham".into(), "1. Watch".into()] }
     }
 
     fn sp(l: &Layout, line: &str) -> Option<(String, String)> {
@@ -1240,12 +1305,21 @@ mod tests {
     #[test]
     fn speakers_hanging() {
         let l = hanging();
-        assert_eq!(sp(&l, "  COUNTESS. In delivering my son"), Some(("COUNTESS".into(), "In delivering my son".into())));
+        assert_eq!(
+            sp(&l, "  COUNTESS. In delivering my son"),
+            Some(("COUNTESS".into(), "In delivering my son".into()))
+        );
         assert_eq!(sp(&l, "  LAFEU.  [Kneeling]  Pardon"), Some(("LAFEU".into(), "[Kneeling]  Pardon".into())));
         assert_eq!(sp(&l, "  Ham. Nay come! again!"), Some(("Ham".into(), "Nay come! again!".into())));
         assert_eq!(sp(&l, "  2. Watch. [aside] I know that Deformed."), None, "not in mixed_names");
-        assert_eq!(sp(&l, "  1. Watch. How if 'a will not stand?"), Some(("1. Watch".into(), "How if 'a will not stand?".into())));
-        assert_eq!(sp(&l, "  OTHELLO.               What if I do obey?"), Some(("OTHELLO".into(), "What if I do obey?".into())));
+        assert_eq!(
+            sp(&l, "  1. Watch. How if 'a will not stand?"),
+            Some(("1. Watch".into(), "How if 'a will not stand?".into()))
+        );
+        assert_eq!(
+            sp(&l, "  OTHELLO.               What if I do obey?"),
+            Some(("OTHELLO".into(), "What if I do obey?".into()))
+        );
         assert_eq!(sp(&l, "    Ay. I will."), None, "continuation indent");
         assert_eq!(sp(&l, "  COBWEB. Ready."), Some(("COBWEB".into(), "Ready.".into())));
         assert_eq!(sp(&l, "  LYSANDER. Proceed, Moon."), Some(("LYSANDER".into(), "Proceed, Moon.".into())));
