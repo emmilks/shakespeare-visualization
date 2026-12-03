@@ -3,7 +3,7 @@
 //! when the corpus is loaded (in the browser, from `corpus.bin`).
 
 use crate::corpus::Corpus;
-use crate::segment::Kind;
+use crate::segment::{Chunk, Kind, Work};
 use crate::trie::Trie;
 use crate::works::{Genre, WorkKind};
 
@@ -53,87 +53,24 @@ pub struct Index {
 
 impl Index {
     pub fn new(corpus: Corpus) -> Index {
-        let n_words = corpus.vocab.len();
-        let n_works = corpus.seg.works.len();
         let token_kind: Vec<Kind> = corpus.token_chunk.iter().map(|&c| corpus.seg.chunks[c as usize].kind).collect();
-
-        let mut counts = [vec![0u64; n_words], vec![0u64; n_words]];
-        let mut totals = [0u64; 2];
-        let mut postings: Vec<Vec<u32>> = vec![Vec::new(); n_words];
-        let mut work_ranges = vec![(u32::MAX, 0u32); n_works];
-        let mut work_totals = [vec![0u64; n_works], vec![0u64; n_works]];
-        let mut speaker_totals = vec![0u64; corpus.seg.speakers.len()];
-
-        for (t, (&w, &kind)) in corpus.tokens.iter().zip(&token_kind).enumerate() {
-            let chunk = &corpus.seg.chunks[corpus.token_chunk[t] as usize];
-            let work = chunk.work as usize;
-            let r = &mut work_ranges[work];
-            r.0 = r.0.min(t as u32);
-            r.1 = r.1.max(t as u32 + 1);
-            if !kind.counted(true) {
-                continue;
-            }
-            postings[w as usize].push(t as u32);
-            for m in 0..2 {
-                if kind.counted(m == 1) {
-                    counts[m][w as usize] += 1;
-                    totals[m] += 1;
-                    work_totals[m][work] += 1;
-                }
-            }
-            if kind == Kind::Text {
-                if let Some(sp) = chunk.speaker {
-                    speaker_totals[sp as usize] += 1;
-                }
-            }
-        }
-        for r in &mut work_ranges {
-            if r.0 == u32::MAX {
-                *r = (0, 0);
-            }
-        }
-
-        let mut genre_totals = [[0u64; 5]; 2];
-        for (w, work) in corpus.seg.works.iter().enumerate() {
-            for m in 0..2 {
-                genre_totals[m][genre_index(work.genre)] += work_totals[m][w];
-            }
-        }
-
-        let mut rank = [vec![0u32; n_words], vec![0u32; n_words]];
-        let mut sorted_counts = [Vec::new(), Vec::new()];
-        let mut vocab_size = [0u32; 2];
-        for m in 0..2 {
-            let mut order: Vec<u32> = (0..n_words as u32).filter(|&w| counts[m][w as usize] > 0).collect();
-            order.sort_by(|&a, &b| counts[m][b as usize].cmp(&counts[m][a as usize]).then(a.cmp(&b)));
-            vocab_size[m] = order.len() as u32;
-            let mut prev = u64::MAX;
-            let mut current_rank = 0u32;
-            for (i, &w) in order.iter().enumerate() {
-                let c = counts[m][w as usize];
-                if c != prev {
-                    current_rank = i as u32 + 1;
-                    prev = c;
-                }
-                rank[m][w as usize] = current_rank;
-            }
-            sorted_counts[m] = order.iter().map(|&w| counts[m][w as usize]).collect();
-        }
-
-        let trie = Trie::build(&corpus.vocab, &counts);
+        let t = Tallies::count(&corpus, &token_kind);
+        let genre_totals = genre_totals(&corpus.seg.works, &t.work_totals);
+        let [r0, r1] = [Ranking::of(&t.counts[0]), Ranking::of(&t.counts[1])];
+        let trie = Trie::build(&corpus.vocab, &t.counts);
         Index {
             corpus,
             token_kind,
-            counts,
-            totals,
-            vocab_size,
-            rank,
-            sorted_counts,
-            postings,
-            work_ranges,
-            work_totals,
+            counts: t.counts,
+            totals: t.totals,
+            vocab_size: [r0.size, r1.size],
+            rank: [r0.rank, r1.rank],
+            sorted_counts: [r0.sorted, r1.sorted],
+            postings: t.postings,
+            work_ranges: t.work_ranges,
+            work_totals: t.work_totals,
             genre_totals,
-            speaker_totals,
+            speaker_totals: t.speaker_totals,
             trie,
         }
     }
@@ -177,5 +114,91 @@ impl Index {
             }
         }
         out
+    }
+}
+
+/// Counts gathered in one pass over the tokens.
+struct Tallies {
+    counts: [Vec<u64>; 2],
+    totals: [u64; 2],
+    postings: Vec<Vec<u32>>,
+    work_ranges: Vec<(u32, u32)>,
+    work_totals: [Vec<u64>; 2],
+    speaker_totals: Vec<u64>,
+}
+
+impl Tallies {
+    fn count(corpus: &Corpus, token_kind: &[Kind]) -> Tallies {
+        let (n_words, n_works) = (corpus.vocab.len(), corpus.seg.works.len());
+        let mut t = Tallies {
+            counts: [vec![0; n_words], vec![0; n_words]],
+            totals: [0; 2],
+            postings: vec![Vec::new(); n_words],
+            work_ranges: vec![(u32::MAX, 0); n_works],
+            work_totals: [vec![0; n_works], vec![0; n_works]],
+            speaker_totals: vec![0; corpus.seg.speakers.len()],
+        };
+        for (i, (&w, &kind)) in corpus.tokens.iter().zip(token_kind).enumerate() {
+            let chunk = &corpus.seg.chunks[corpus.token_chunk[i] as usize];
+            t.add(i as u32, w as usize, kind, chunk);
+        }
+        // Works without tokens get an empty range.
+        for r in t.work_ranges.iter_mut().filter(|r| r.0 == u32::MAX) {
+            *r = (0, 0);
+        }
+        t
+    }
+
+    fn add(&mut self, t: u32, w: usize, kind: Kind, chunk: &Chunk) {
+        let work = chunk.work as usize;
+        let r = &mut self.work_ranges[work];
+        *r = (r.0.min(t), r.1.max(t + 1));
+        if !kind.counted(true) {
+            return;
+        }
+        self.postings[w].push(t);
+        for m in (0..2).filter(|&m| kind.counted(m == 1)) {
+            self.counts[m][w] += 1;
+            self.totals[m] += 1;
+            self.work_totals[m][work] += 1;
+        }
+        if let (Kind::Text, Some(sp)) = (kind, chunk.speaker) {
+            self.speaker_totals[sp as usize] += 1;
+        }
+    }
+}
+
+/// `genre_totals[m][genre_index]` from the per-work totals.
+fn genre_totals(works: &[Work], work_totals: &[Vec<u64>; 2]) -> [[u64; 5]; 2] {
+    let mut out = [[0u64; 5]; 2];
+    for (w, work) in works.iter().enumerate() {
+        for m in 0..2 {
+            out[m][genre_index(work.genre)] += work_totals[m][w];
+        }
+    }
+    out
+}
+
+/// The words of one mode ordered by count.
+struct Ranking {
+    /// 1-based competition rank per word (ties share a rank); 0 if not counted.
+    rank: Vec<u32>,
+    /// Counts sorted descending.
+    sorted: Vec<u64>,
+    /// Words with a non-zero count.
+    size: u32,
+}
+
+impl Ranking {
+    fn of(counts: &[u64]) -> Ranking {
+        let mut order: Vec<u32> = (0..counts.len() as u32).filter(|&w| counts[w as usize] > 0).collect();
+        order.sort_by(|&a, &b| counts[b as usize].cmp(&counts[a as usize]).then(a.cmp(&b)));
+        let sorted: Vec<u64> = order.iter().map(|&w| counts[w as usize]).collect();
+        let mut rank = vec![0u32; counts.len()];
+        for (&w, &c) in order.iter().zip(&sorted) {
+            // A tie shares the rank of the first word with that count.
+            rank[w as usize] = sorted.partition_point(|&s| s > c) as u32 + 1;
+        }
+        Ranking { rank, sorted, size: order.len() as u32 }
     }
 }
