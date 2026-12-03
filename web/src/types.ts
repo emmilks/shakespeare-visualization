@@ -1,169 +1,203 @@
 // JSON shapes returned by the WASM `Explorer` (see crates/corpus/src/stats.rs
-// and crates/corpus/src/view.rs). Keep in sync with the Rust `to_json` code.
+// and crates/corpus/src/view.rs), as Zod schemas; the types are derived from them.
+// Keep in sync with the Rust `to_json` code.
 
-export type Genre = "comedy" | "history" | "tragedy" | "romance" | "poetry" | "unknown";
+import { z } from "zod";
+
+export const GenreSchema = z.enum(["comedy", "history", "tragedy", "romance", "poetry", "unknown"]);
+export type Genre = z.infer<typeof GenreSchema>;
 
 /** Pairs indexed by counting mode: [spoken only, with stage text]. */
-export type PerMode<T> = [T, T];
-
-export interface WorkInfo {
-  id: number;
-  title: string;
-  short: string;
-  genre: Genre;
-  year: number | null;
-  kind: "play" | "sonnets" | "poem";
-  tokens: PerMode<number>;
+function perMode<T extends z.ZodType>(item: T) {
+  return z.tuple([item, item]);
 }
 
-export interface Summary {
-  edition: string;
-  tokens: PerMode<number>;
-  vocab_size: PerMode<number>;
-  works: WorkInfo[];
+export const WorkInfoSchema = z.object({
+  id: z.number(),
+  title: z.string(),
+  short: z.string(),
+  genre: GenreSchema,
+  year: z.number().nullable(),
+  kind: z.enum(["play", "sonnets", "poem"]),
+  tokens: perMode(z.number()),
+});
+export type WorkInfo = z.infer<typeof WorkInfoSchema>;
+
+export const SummarySchema = z.object({
+  edition: z.string(),
+  tokens: perMode(z.number()),
+  vocab_size: perMode(z.number()),
+  works: z.array(WorkInfoSchema),
   /** [rank, count] samples of the rank–frequency curve, per mode. */
-  zipf: PerMode<[number, number][]>;
-}
+  zipf: perMode(z.array(z.tuple([z.number(), z.number()]))),
+});
+export type Summary = z.infer<typeof SummarySchema>;
 
-export interface Completion {
-  word: string;
-  count: number;
-}
+export const CompletionSchema = z.object({
+  word: z.string(),
+  count: z.number(),
+});
+export type Completion = z.infer<typeof CompletionSchema>;
 
-export interface Location {
-  work: number;
-  work_short: string;
-  act: number;
-  scene: number;
-  speaker: string | null;
-  line_number: number;
-}
+export const LocationSchema = z.object({
+  work: z.number(),
+  work_short: z.string(),
+  act: z.number(),
+  scene: z.number(),
+  speaker: z.string().nullable(),
+  line_number: z.number(),
+});
+export type Location = z.infer<typeof LocationSchema>;
 
-export interface WorkCount {
-  work: number;
-  count: number;
-  tokens: number;
-  per_10k: number;
-}
+export const WorkCountSchema = z.object({
+  work: z.number(),
+  count: z.number(),
+  tokens: z.number(),
+  per_10k: z.number(),
+});
+export type WorkCount = z.infer<typeof WorkCountSchema>;
 
-export interface GenreCount {
-  genre: Genre;
-  count: number;
-  tokens: number;
-  per_10k: number;
-}
+export const GenreCountSchema = z.object({
+  genre: GenreSchema,
+  count: z.number(),
+  tokens: z.number(),
+  per_10k: z.number(),
+});
+export type GenreCount = z.infer<typeof GenreCountSchema>;
 
-export interface SpeakerCount {
-  name: string;
-  work_short: string;
-  count: number;
-  speaker_words: number;
-  per_1k: number;
-}
+export const SpeakerCountSchema = z.object({
+  name: z.string(),
+  work_short: z.string(),
+  count: z.number(),
+  speaker_words: z.number(),
+  per_1k: z.number(),
+});
+export type SpeakerCount = z.infer<typeof SpeakerCountSchema>;
 
-export interface Collocate {
-  word: string;
-  together: number;
-  total: number;
-  ll: number;
-}
+export const CollocateSchema = z.object({
+  word: z.string(),
+  together: z.number(),
+  total: z.number(),
+  ll: z.number(),
+});
+export type Collocate = z.infer<typeof CollocateSchema>;
 
-export interface TrieFacts {
-  depth: number;
-  words_with_prefix: number;
-  extensions: number;
-  longest_extension: string | null;
-  siblings: number;
-  share_of_parent: number;
-}
+export const TrieFactsSchema = z.object({
+  depth: z.number(),
+  words_with_prefix: z.number(),
+  extensions: z.number(),
+  longest_extension: z.string().nullable(),
+  siblings: z.number(),
+  share_of_parent: z.number(),
+});
+export type TrieFacts = z.infer<typeof TrieFactsSchema>;
 
-export interface NotFound {
-  found: false;
-  query: string;
-  suggestions: string[];
+export const NotFoundSchema = z.object({
+  found: z.literal(false),
+  query: z.string(),
+  suggestions: z.array(z.string()),
   /** The text only occurs in speaker names or stage directions. */
-  stage_only: boolean;
-}
+  stage_only: z.boolean(),
+});
+export type NotFound = z.infer<typeof NotFoundSchema>;
 
-export interface Stats {
-  found: true;
-  query: string;
-  is_word: boolean;
-  include_stage: boolean;
-  frequency: number;
-  corpus_tokens: number;
-  per_million: number;
-  rank: number | null;
-  vocab_size: number;
-  top_percent: number | null;
-  distinct_words: number;
+export const StatsSchema = z.object({
+  found: z.literal(true),
+  query: z.string(),
+  is_word: z.boolean(),
+  include_stage: z.boolean(),
+  frequency: z.number(),
+  corpus_tokens: z.number(),
+  per_million: z.number(),
+  rank: z.number().nullable(),
+  vocab_size: z.number(),
+  top_percent: z.number().nullable(),
+  distinct_words: z.number(),
   /** For a prefix: its most frequent words, [word, count]. */
-  words: [string, number][];
-  by_work: WorkCount[];
-  by_genre: GenreCount[];
-  works_containing: number;
-  dispersion_dp: number;
-  top_speakers: SpeakerCount[];
-  top_speakers_by_rate: SpeakerCount[];
-  collocates: Collocate[];
-  collocates_all: Collocate[];
-  position_histogram: number[];
-  trie: TrieFacts;
-  first: Location | null;
-  last: Location | null;
-  hapax: boolean;
-  unique_work: string | null;
-}
+  words: z.array(z.tuple([z.string(), z.number()])),
+  by_work: z.array(WorkCountSchema),
+  by_genre: z.array(GenreCountSchema),
+  works_containing: z.number(),
+  dispersion_dp: z.number(),
+  top_speakers: z.array(SpeakerCountSchema),
+  top_speakers_by_rate: z.array(SpeakerCountSchema),
+  collocates: z.array(CollocateSchema),
+  collocates_all: z.array(CollocateSchema),
+  position_histogram: z.array(z.number()),
+  trie: TrieFactsSchema,
+  first: LocationSchema.nullable(),
+  last: LocationSchema.nullable(),
+  hapax: z.boolean(),
+  unique_work: z.string().nullable(),
+});
+export type Stats = z.infer<typeof StatsSchema>;
 
-export interface KwicEntry {
-  location: Location;
-  before: string;
-  matched: string;
-  after: string;
-}
+/** What `stats` answers: the statistics, or why the query wasn't found. */
+export const StatsOrNotFoundSchema = z.discriminatedUnion("found", [StatsSchema, NotFoundSchema]);
 
-export interface Kwic {
-  total: number;
-  offset: number;
-  entries: KwicEntry[];
-}
+export const KwicEntrySchema = z.object({
+  location: LocationSchema,
+  before: z.string(),
+  matched: z.string(),
+  after: z.string(),
+});
+export type KwicEntry = z.infer<typeof KwicEntrySchema>;
 
-export type Role = "path" | "target" | "sibling" | "descendant";
+export const KwicSchema = z.object({
+  total: z.number(),
+  offset: z.number(),
+  entries: z.array(KwicEntrySchema),
+});
+export type Kwic = z.infer<typeof KwicSchema>;
 
-export interface More {
+/** What `kwic` and `kwic_sample` answer: the lines, or why the query wasn't found. */
+export const KwicOrNotFoundSchema = z.union([KwicSchema, NotFoundSchema]);
+
+export const RoleSchema = z.enum(["path", "target", "sibling", "descendant"]);
+export type Role = z.infer<typeof RoleSchema>;
+
+export const MoreSchema = z.object({
   /** Hidden child branches. */
-  nodes: number;
-  words: number;
-  count: number;
-}
+  nodes: z.number(),
+  words: z.number(),
+  count: z.number(),
+});
+export type More = z.infer<typeof MoreSchema>;
 
-export interface TrieNode {
-  id: number;
-  ch: string;
-  prefix: string;
-  depth: number;
+export const TrieNodeSchema = z.object({
+  id: z.number(),
+  ch: z.string(),
+  prefix: z.string(),
+  depth: z.number(),
   /** A counted word ends here. */
-  word: boolean;
-  count: number;
-  subtree_count: number;
-  subtree_words: number;
+  word: z.boolean(),
+  count: z.number(),
+  subtree_count: z.number(),
+  subtree_words: z.number(),
   /** 0.15–1, decaying with trie distance from the target. */
-  focus: number;
-  role: Role;
-  children: TrieNode[];
-  more: More | null;
-}
+  focus: z.number(),
+  role: RoleSchema,
+  // A getter, so the schema can refer to itself.
+  get children(): z.ZodArray<typeof TrieNodeSchema> {
+    return z.array(TrieNodeSchema);
+  },
+  more: MoreSchema.nullable(),
+});
+export type TrieNode = z.infer<typeof TrieNodeSchema>;
 
-export interface TrieView {
-  query: string;
+export const TrieViewSchema = z.object({
+  query: z.string(),
   /** False when only a prefix of the query is in the trie. */
-  found: boolean;
-  target: number;
-  target_prefix: string;
-  include_stage: boolean;
-  node_count: number;
-  root: TrieNode;
-}
+  found: z.boolean(),
+  target: z.number(),
+  target_prefix: z.string(),
+  include_stage: z.boolean(),
+  node_count: z.number(),
+  root: TrieNodeSchema,
+});
+export type TrieView = z.infer<typeof TrieViewSchema>;
+
+export const CompletionsSchema = z.array(CompletionSchema);
 
 export interface TrieViewOptions {
   siblings?: number;
