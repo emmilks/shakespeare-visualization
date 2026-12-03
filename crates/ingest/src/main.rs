@@ -175,7 +175,7 @@ fn write_outputs(root: &Path, corpus: &Corpus, summary: &str, dump: bool) -> Res
     println!("Wrote {} ({:.1} MB)", bin.display(), encoded.len() as f64 / 1e6);
 
     let t0 = Instant::now();
-    let ix = Index::from_bytes(&encoded)?;
+    let ix = Index::from_bytes(&encoded).map_err(|e| e.to_string())?;
     println!(
         "Reloaded and indexed in {:.0} ms: {} words in the trie, {} trie nodes.",
         t0.elapsed().as_secs_f64() * 1000.0,

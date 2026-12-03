@@ -18,7 +18,7 @@ impl Explorer {
     /// Loads `corpus.bin` and rebuilds the index.
     #[wasm_bindgen(constructor)]
     pub fn new(bytes: &[u8]) -> Result<Explorer, JsError> {
-        Index::from_bytes(bytes).map(|ix| Explorer { ix }).map_err(|e| JsError::new(&e))
+        Index::from_bytes(bytes).map(|ix| Explorer { ix }).map_err(|e| JsError::new(&e.to_string()))
     }
 
     /// Edition, totals, works and Zipf curve samples.

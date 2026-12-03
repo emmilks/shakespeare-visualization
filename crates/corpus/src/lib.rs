@@ -20,6 +20,7 @@ pub mod trie;
 pub mod view;
 pub mod works;
 
+pub use binfmt::FormatError;
 pub use corpus::Corpus;
 pub use index::Index;
 pub use segment::{segment, Chunk, Kind, Segmented, Speaker, Work};

@@ -75,7 +75,7 @@ impl Index {
         }
     }
 
-    pub fn from_bytes(bytes: &[u8]) -> Result<Index, String> {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Index, crate::binfmt::FormatError> {
         Ok(Index::new(Corpus::from_bytes(bytes)?))
     }
 
