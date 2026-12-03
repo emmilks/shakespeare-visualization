@@ -26,11 +26,21 @@ describe("format", () => {
   });
 
   it("places a location", () => {
-    const play: WorkInfo = { id: 3, title: "Hamlet", short: "Hamlet", genre: "tragedy", year: 1600, kind: "play", tokens: [1, 1] };
+    const play: WorkInfo = {
+      id: 3,
+      title: "Hamlet",
+      short: "Hamlet",
+      genre: "tragedy",
+      year: 1600,
+      kind: "play",
+      tokens: [1, 1],
+    };
     const sonnets: WorkInfo = { ...play, short: "Sonnets", kind: "sonnets", genre: "poetry" };
     const l: Location = { work: 3, work_short: "Hamlet", act: 3, scene: 1, speaker: "Ham", line_number: 61234 };
     expect(place(l, play)).toBe("Hamlet 3.1, Ham (line 61,234)");
     expect(place({ ...l, act: 0, speaker: null }, play)).toBe("Hamlet (line 61,234)");
-    expect(place({ ...l, work_short: "Sonnets", act: 0, scene: 18, speaker: null }, sonnets)).toBe("Sonnets 18 (line 61,234)");
+    expect(place({ ...l, work_short: "Sonnets", act: 0, scene: 18, speaker: null }, sonnets)).toBe(
+      "Sonnets 18 (line 61,234)",
+    );
   });
 });

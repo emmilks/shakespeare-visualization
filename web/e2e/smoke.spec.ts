@@ -15,7 +15,9 @@ test("search, trie, expand, layouts and the streamlined dashboard", async ({ pag
 
   // Trie: the target node is drawn and described as text.
   await expect(page.locator("g.node.role-target")).toHaveCount(1);
-  await expect(page.locator("#trie-text")).toContainText("Path from the root: l (word) → lo (word) → lov → love (word).");
+  await expect(page.locator("#trie-text")).toContainText(
+    "Path from the root: l (word) → lo (word) → lov → love (word).",
+  );
 
   // Often near, sample lines from five different works, top 10 works.
   await expect(page.locator(".near .chip").first()).toHaveText("hate");

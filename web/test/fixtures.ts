@@ -52,7 +52,12 @@ export function stats(o: Partial<Stats> = {}): Stats {
     top_percent: 0.23,
     distinct_words: 1,
     words: [["love", 2039]],
-    by_work: Array.from({ length: 12 }, (_, i) => ({ work: i, count: 12 - i, tokens: 10_000, per_10k: (12 - i) / 1.5 })),
+    by_work: Array.from({ length: 12 }, (_, i) => ({
+      work: i,
+      count: 12 - i,
+      tokens: 10_000,
+      per_10k: (12 - i) / 1.5,
+    })),
     by_genre: GENRES.map((genre, i) => ({ genre, count: i, tokens: 1000, per_10k: i })),
     works_containing: 12,
     dispersion_dp: 0.31,
@@ -67,7 +72,14 @@ export function stats(o: Partial<Stats> = {}): Stats {
     ],
     collocates_all: [],
     position_histogram: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
-    trie: { depth: 4, words_with_prefix: 30, extensions: 29, longest_extension: "loveliness", siblings: 2, share_of_parent: 0.8 },
+    trie: {
+      depth: 4,
+      words_with_prefix: 30,
+      extensions: 29,
+      longest_extension: "loveliness",
+      siblings: 2,
+      share_of_parent: 0.8,
+    },
     first: null,
     last: null,
     hapax: false,
@@ -121,15 +133,37 @@ export function node(prefix: string, o: Partial<TrieNode> = {}): TrieNode {
 /** root → l → lo → lov (target) → love (word; 3 hidden children) → lover, with siblings "la" (2 hidden) and "lu". */
 export function view(o: Partial<TrieView> = {}): TrieView {
   nextId = 1;
-  const love = node("love", { word: true, count: 10, subtree_count: 20, subtree_words: 5, focus: 0.85, more: { nodes: 3, words: 3, count: 6 } });
+  const love = node("love", {
+    word: true,
+    count: 10,
+    subtree_count: 20,
+    subtree_words: 5,
+    focus: 0.85,
+    more: { nodes: 3, words: 3, count: 6 },
+  });
   love.children = [node("lover", { word: true, count: 4, subtree_count: 4, focus: 0.7 })];
   const lov = node("lov", { role: "target", subtree_count: 20, subtree_words: 5, children: [love] });
   const lo = node("lo", { role: "path", focus: 0.85, subtree_count: 25, children: [lov] });
-  const la = node("la", { role: "sibling", focus: 0.6, subtree_count: 7, subtree_words: 2, more: { nodes: 2, words: 2, count: 7 } });
+  const la = node("la", {
+    role: "sibling",
+    focus: 0.6,
+    subtree_count: 7,
+    subtree_words: 2,
+    more: { nodes: 2, words: 2, count: 7 },
+  });
   const lu = node("lu", { role: "sibling", focus: 0.6, word: true, count: 3, subtree_count: 3 });
   const l = node("l", { role: "path", focus: 0.7, subtree_count: 40, children: [la, lo, lu] });
   const root = node("", { role: "path", focus: 0.6, subtree_count: 900, subtree_words: 100, children: [l] });
-  return { query: "lov", found: true, target: lov.id, target_prefix: "lov", include_stage: false, node_count: 8, root, ...o };
+  return {
+    query: "lov",
+    found: true,
+    target: lov.id,
+    target_prefix: "lov",
+    include_stage: false,
+    node_count: 8,
+    root,
+    ...o,
+  };
 }
 
 /** The children a "+N more" stub under `parent` opens. */

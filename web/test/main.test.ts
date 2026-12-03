@@ -12,7 +12,9 @@ vi.mock("../src/api", async () => {
   const { kwic } = await import("./fixtures");
   class Api {
     last: TrieView | null = null;
-    ready = fake.fail ? Promise.reject(new Error("worker failed to start")) : Promise.resolve({ fetchMs: 1, indexMs: 1, bytes: 1 });
+    ready = fake.fail
+      ? Promise.reject(new Error("worker failed to start"))
+      : Promise.resolve({ fetchMs: 1, indexMs: 1, bytes: 1 });
     summary = vi.fn(() => Promise.resolve(summary()));
     trieView = vi.fn((w: string, stage: boolean) => {
       this.last = view({ query: w, include_stage: stage, found: w !== "lvoe" });
@@ -99,7 +101,9 @@ describe("the page", () => {
 
   it("says when a word is missing and offers close words", async () => {
     await submit("lvoe");
-    expect(info()).toBe("“lvoe” is not in the corpus (spoken text). Did you mean love? The trie shows the longest matching prefix, “lov”.");
+    expect(info()).toBe(
+      "“lvoe” is not in the corpus (spoken text). Did you mean love? The trie shows the longest matching prefix, “lov”.",
+    );
     $("#info").querySelector<HTMLButtonElement>("[data-word]")!.click();
     await settle();
     expect(info()).toContain("2,039 occurrences");
@@ -128,7 +132,9 @@ describe("the page", () => {
     $<HTMLInputElement>("#q").value = "love";
     $<HTMLFormElement>("#search").requestSubmit();
     await submit("");
-    expect(info()).toBe("813,923 words · 28,107 distinct · 12 works (spoken text). Type a word or prefix, or click a branch.");
+    expect(info()).toBe(
+      "813,923 words · 28,107 distinct · 12 works (spoken text). Type a word or prefix, or click a branch.",
+    );
     expect(document.title).toBe("Shakespeare Trie Explorer");
   });
 
@@ -175,6 +181,8 @@ describe("the page", () => {
     vi.resetModules();
     document.body.innerHTML = body;
     await import("../src/main");
-    await vi.waitFor(() => expect(info()).toBe('Failed to load the corpus: worker failed to start. Run "npm run build:data" in web/ first.'));
+    await vi.waitFor(() =>
+      expect(info()).toBe('Failed to load the corpus: worker failed to start. Run "npm run build:data" in web/ first.'),
+    );
   });
 });

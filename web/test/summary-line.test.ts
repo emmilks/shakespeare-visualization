@@ -33,7 +33,14 @@ function stats(o: Partial<Stats>): Stats {
     collocates: [],
     collocates_all: [],
     position_histogram: [],
-    trie: { depth: 4, words_with_prefix: 48, extensions: 47, longest_extension: null, siblings: 2, share_of_parent: 0.9 },
+    trie: {
+      depth: 4,
+      words_with_prefix: 48,
+      extensions: 47,
+      longest_extension: null,
+      siblings: 2,
+      share_of_parent: 0.9,
+    },
     first: null,
     last: null,
     hapax: false,
@@ -48,12 +55,35 @@ describe("summary line", () => {
   });
 
   it("flags a word unique to one work and a hapax", () => {
-    const s = stats({ query: "honorificabilitudinitatibus", frequency: 1, rank: 20000, top_percent: 71.2, works_containing: 1, unique_work: "Love's Labour's Lost", hapax: true });
-    expect(text(statsLine(s, 38))).toBe("honorificabilitudinitatibus · 1 occurrence · rank 20,000 (top 71%) · only in Love's Labour's Lost · occurs once");
+    const s = stats({
+      query: "honorificabilitudinitatibus",
+      frequency: 1,
+      rank: 20000,
+      top_percent: 71.2,
+      works_containing: 1,
+      unique_work: "Love's Labour's Lost",
+      hapax: true,
+    });
+    expect(text(statsLine(s, 38))).toBe(
+      "honorificabilitudinitatibus · 1 occurrence · rank 20,000 (top 71%) · only in Love's Labour's Lost · occurs once",
+    );
   });
 
   it("formats a prefix with its top words as buttons", () => {
-    const s = stats({ query: "lov", is_word: false, rank: null, top_percent: null, distinct_words: 54, frequency: 2893, words: [["love", 2039], ["loves", 197], ["lov'd", 136], ["loving", 115]] });
+    const s = stats({
+      query: "lov",
+      is_word: false,
+      rank: null,
+      top_percent: null,
+      distinct_words: 54,
+      frequency: 2893,
+      words: [
+        ["love", 2039],
+        ["loves", 197],
+        ["lov'd", 136],
+        ["loving", 115],
+      ],
+    });
     const html = statsLine(s, 38);
     expect(text(html)).toBe("lov… · 54 words · 2,893 occurrences · most often love, loves, lov'd");
     expect(html).toContain(`data-word="lov&#39;d"`);
@@ -66,14 +96,28 @@ describe("summary line", () => {
   });
 
   it("shows corpus totals when nothing is searched", () => {
-    const summary = { tokens: [813923, 900000], vocab_size: [28107, 28331], works: new Array(38) } as unknown as Summary;
-    expect(corpusLine(summary, false)).toBe("813,923 words · 28,107 distinct · 38 works (spoken text). Type a word or prefix, or click a branch.");
+    const summary = {
+      tokens: [813923, 900000],
+      vocab_size: [28107, 28331],
+      works: new Array(38),
+    } as unknown as Summary;
+    expect(corpusLine(summary, false)).toBe(
+      "813,923 words · 28,107 distinct · 38 works (spoken text). Type a word or prefix, or click a branch.",
+    );
   });
 });
 
 describe("worksByRate", () => {
   it("drops works without the word and sorts by rate, then count", () => {
-    const work = (id: number): WorkInfo => ({ id, title: `W${id}`, short: `W${id}`, genre: "comedy", year: 1600, kind: "play", tokens: [1, 1] });
+    const work = (id: number): WorkInfo => ({
+      id,
+      title: `W${id}`,
+      short: `W${id}`,
+      genre: "comedy",
+      year: 1600,
+      kind: "play",
+      tokens: [1, 1],
+    });
     const works = [0, 1, 2, 3].map(work);
     const s = stats({
       by_work: [

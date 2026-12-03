@@ -47,10 +47,14 @@ describe("TrieChart", () => {
     expect(lover.querySelector("text")!.getAttribute("text-anchor")).toBe("start");
     expect(lover.querySelector("circle.ring")!.getAttribute("display")).toBeNull();
     expect(target.querySelector("circle.ring")!.getAttribute("display")).toBe("none");
-    expect(lover.querySelector("title")!.textContent).toBe("lover\n“lover”: 4 occurrences\nStarting with “lover”: 1 word, 4 occurrences");
+    expect(lover.querySelector("title")!.textContent).toBe(
+      "lover\n“lover”: 4 occurrences\nStarting with “lover”: 1 word, 4 occurrences",
+    );
 
     const stub = byLabel("+3");
-    expect(stub.getAttribute("aria-label")).toBe("3 more branches under “love”: 3 words, 6 occurrences. Activate to show more.");
+    expect(stub.getAttribute("aria-label")).toBe(
+      "3 more branches under “love”: 3 words, 6 occurrences. Activate to show more.",
+    );
     expect(byLabel("+2").getAttribute("aria-label")).toContain("2 more branches under “la”");
 
     const root = nodes()[0];
@@ -76,7 +80,9 @@ describe("TrieChart", () => {
     const { chart, byLabel } = setup();
     chart.render(view(), "r", true);
     expect(byLabel("lov").querySelector("text")!.getAttribute("transform")).toBe("rotate(0)");
-    const transforms = ["lover", "la", "lu", "+3"].map((l) => byLabel(l).querySelector("text")!.getAttribute("transform"));
+    const transforms = ["lover", "la", "lu", "+3"].map((l) =>
+      byLabel(l).querySelector("text")!.getAttribute("transform"),
+    );
     expect(transforms.every((t) => t?.startsWith("rotate("))).toBe(true);
   });
 

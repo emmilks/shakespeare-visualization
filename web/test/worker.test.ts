@@ -25,7 +25,10 @@ const send = (id: number, method: string, args: unknown[] = []) =>
 /** Loads a fresh copy of the worker module with `fetch` answering `response`. */
 async function startWorker(response: Partial<Response>) {
   vi.resetModules();
-  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(response)));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(response)),
+  );
   await import("../src/worker");
 }
 
@@ -79,7 +82,10 @@ describe("worker", () => {
   it("reports a failed load, also to the requests waiting for it", async () => {
     vi.resetModules();
     let respond: (r: Partial<Response>) => void = () => {};
-    vi.stubGlobal("fetch", vi.fn(() => new Promise((r) => (respond = r))));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise((r) => (respond = r))),
+    );
     await import("../src/worker");
     send(1, "summary");
     respond({ ok: false, status: 404 });
@@ -89,7 +95,10 @@ describe("worker", () => {
 
   it("reports failures that aren't Errors as text", async () => {
     vi.resetModules();
-    vi.stubGlobal("fetch", vi.fn(() => Promise.reject("offline")));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject("offline")),
+    );
     await import("../src/worker");
     await settle();
     expect(posted).toEqual([{ failed: "offline" }]);

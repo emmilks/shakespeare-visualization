@@ -74,7 +74,9 @@ describe("Dashboard", () => {
     expect(api.kwicSample).toHaveBeenCalledWith("love", true, 5);
     const samples = el.querySelectorAll(".sample");
     expect(samples).toHaveLength(5);
-    expect(samples[0].querySelector(".sample-where")!.textContent).toMatch(/^Romeo and Juliet 1\.1 · ROMEO line 1,000$/);
+    expect(samples[0].querySelector(".sample-where")!.textContent).toMatch(
+      /^Romeo and Juliet 1\.1 · ROMEO line 1,000$/,
+    );
     expect(samples[1].querySelector(".speaker")).toBeNull();
 
     click("[data-all-lines]");

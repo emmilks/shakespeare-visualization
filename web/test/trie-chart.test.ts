@@ -24,14 +24,33 @@ function node(prefix: string, o: Partial<TrieNode> = {}): TrieNode {
 /** root → l → lo → lov (target) → love → lover, with a sibling "la"; "love" has 3 hidden children. */
 function sample(): { view: TrieView; love: TrieNode } {
   nextId = 1;
-  const love = node("love", { word: true, count: 10, subtree_count: 20, subtree_words: 5, more: { nodes: 3, words: 3, count: 6 } });
+  const love = node("love", {
+    word: true,
+    count: 10,
+    subtree_count: 20,
+    subtree_words: 5,
+    more: { nodes: 3, words: 3, count: 6 },
+  });
   love.children = [node("lover", { word: true, count: 4, subtree_count: 4, subtree_words: 1 })];
   const lov = node("lov", { role: "target", subtree_count: 20, subtree_words: 5, children: [love] });
-  const la = node("la", { role: "sibling", subtree_count: 7, subtree_words: 2, more: { nodes: 2, words: 2, count: 7 } });
+  const la = node("la", {
+    role: "sibling",
+    subtree_count: 7,
+    subtree_words: 2,
+    more: { nodes: 2, words: 2, count: 7 },
+  });
   const lo = node("lo", { role: "path", word: true, count: 3, subtree_count: 23, subtree_words: 6, children: [lov] });
   const l = node("l", { role: "path", subtree_count: 30, subtree_words: 8, children: [la, lo] });
   const root = node("", { role: "path", subtree_count: 30, subtree_words: 8, children: [l] });
-  const view: TrieView = { query: "lov", found: true, target: lov.id, target_prefix: "lov", include_stage: false, node_count: 7, root };
+  const view: TrieView = {
+    query: "lov",
+    found: true,
+    target: lov.id,
+    target_prefix: "lov",
+    include_stage: false,
+    node_count: 7,
+    root,
+  };
   return { view, love };
 }
 
