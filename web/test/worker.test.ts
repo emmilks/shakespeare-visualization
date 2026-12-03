@@ -60,6 +60,22 @@ describe("worker", () => {
     ]);
   });
 
+  it("answers a request with wrong arguments with an error, and logs one without an id", async () => {
+    await startWorker({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+    await settle();
+    posted = [];
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    send(1, "stats", [42, true]);
+    send(2, "drop_tables");
+    (self.onmessage as (ev: MessageEvent) => void)({ data: "hello" } as MessageEvent);
+    expect(posted).toEqual([
+      { id: 1, error: expect.stringMatching(/^bad request: .*args/s) },
+      { id: 2, error: expect.stringMatching(/^bad request: .*method/s) },
+    ]);
+    expect(log).toHaveBeenCalledWith("unreadable request", "hello");
+    log.mockRestore();
+  });
+
   it("reports a failed load, also to the requests waiting for it", async () => {
     vi.resetModules();
     let respond: (r: Partial<Response>) => void = () => {};
