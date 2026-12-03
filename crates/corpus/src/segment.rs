@@ -890,151 +890,209 @@ struct PlayState {
     role: Option<&'static str>,
 }
 
-fn segment_play(ctx: &mut Ctx, layout: &Layout, from: usize, end: usize) {
-    let mut st = PlayState {
-        act: 0,
-        scene: 0,
-        speaker: None,
-        para_start: true,
-        after_heading: false,
-        in_direction: None,
-        in_bracket: None,
-        bracket_lines: 0,
-        role: None,
-    };
+/// One non-blank line of a play, with what is known about it before it is classified.
+struct PlayLine<'t> {
+    i: usize,
+    raw: &'t str,
+    t: &'t str,
+    ind: usize,
+    fw: String,
+    /// The previous line was blank.
+    para_start: bool,
+    /// The previous line was an act/scene heading.
+    after_heading: bool,
+    speaker: Option<(String, &'t str)>,
+}
 
+impl PlayState {
+    fn new() -> PlayState {
+        PlayState {
+            act: 0,
+            scene: 0,
+            speaker: None,
+            para_start: true,
+            after_heading: false,
+            in_direction: None,
+            in_bracket: None,
+            bracket_lines: 0,
+            role: None,
+        }
+    }
+
+    fn blank_line(&mut self, hanging: bool) {
+        self.para_start = true;
+        // In the 1994 edition the location may follow the heading after a blank line.
+        self.after_heading &= hanging;
+        self.in_direction = None;
+        self.in_bracket = None;
+    }
+
+    fn begin_line<'t>(&mut self, layout: &Layout, i: usize, raw: &'t str) -> PlayLine<'t> {
+        let t = raw.trim();
+        PlayLine {
+            i,
+            raw,
+            t,
+            ind: indent_of(raw),
+            fw: first_word_lower(t),
+            para_start: std::mem::replace(&mut self.para_start, false),
+            after_heading: std::mem::replace(&mut self.after_heading, false),
+            speaker: layout.speaker(raw),
+        }
+    }
+
+    /// An open bracket ends when speech clearly resumes.
+    fn close_bracket_on_speech(&mut self, layout: &Layout, line: &PlayLine) {
+        let Some(bracket_indent) = self.in_bracket else { return };
+        let at_speech = line.ind == layout.cont_indent && (layout.hanging || bracket_indent != layout.cont_indent);
+        if line.speaker.is_some() || at_speech {
+            self.in_bracket = None;
+        }
+    }
+
+    fn enter_heading(&mut self, h: Heading, t: &str) {
+        match h {
+            Heading::Act(a, s) => (self.act, self.scene) = (a, s.unwrap_or(0)),
+            Heading::Scene(s) => self.scene = s,
+            Heading::Opening(s) => (self.act, self.scene) = (0, s.unwrap_or(0)),
+            Heading::Epilogue => self.scene = 0,
+            Heading::End => {}
+        }
+        self.speaker = None;
+        self.in_direction = None;
+        self.after_heading = matches!(h, Heading::Act(..) | Heading::Scene(_) | Heading::Opening(Some(_)));
+        let up = t.to_uppercase();
+        self.role = ["PROLOGUE", "EPILOGUE"].into_iter().find(|r| up.contains(r));
+    }
+}
+
+fn segment_play(ctx: &mut Ctx, layout: &Layout, from: usize, end: usize) {
+    let mut st = PlayState::new();
     let lines = ctx.lines;
     for (i, raw) in lines.iter().enumerate().take(end).skip(from) {
-        let t = raw.trim();
-        if t.is_empty() {
-            st.para_start = true;
-            // In the 1994 edition the location may follow the heading after a blank line.
-            st.after_heading &= layout.hanging;
-            st.in_direction = None;
-            st.in_bracket = None;
+        if raw.trim().is_empty() {
+            st.blank_line(layout.hanging);
             continue;
         }
-        let para_start = std::mem::replace(&mut st.para_start, false);
-        let after_heading = std::mem::replace(&mut st.after_heading, false);
-        let ind = indent_of(raw);
-        let fw = first_word_lower(t);
-        let speaker = layout.speaker(raw);
+        let line = st.begin_line(layout, i, raw);
+        play_line(ctx, layout, &mut st, line);
+    }
+}
 
-        // An open bracket ends when speech clearly resumes.
-        if let Some(bracket_indent) = st.in_bracket {
-            let speech_resumes = speaker.is_some()
-                || (ind == layout.cont_indent && (layout.hanging || bracket_indent != layout.cont_indent));
-            if speech_resumes {
-                st.in_bracket = None;
-            }
-        }
+fn play_line(ctx: &mut Ctx, layout: &Layout, st: &mut PlayState, mut line: PlayLine) {
+    st.close_bracket_on_speech(layout, &line);
+    let outside_brackets = st.in_bracket.is_none();
+    if outside_brackets && structural_line(ctx, layout, st, &mut line) {
+        return;
+    }
+    if continue_direction(ctx, layout, st, &line) {
+        return;
+    }
+    if outside_brackets && set_apart_line(ctx, layout, st, &line) {
+        return;
+    }
+    push_speech_at(ctx, st, line.i, line.ind, line.t);
+}
 
-        if st.in_bracket.is_none() {
-            if let Some(h) = parse_heading(raw) {
-                match h {
-                    Heading::Act(a, s) => {
-                        st.act = a;
-                        st.scene = s.unwrap_or(0);
-                    }
-                    Heading::Scene(s) => st.scene = s,
-                    Heading::Opening(s) => {
-                        st.act = 0;
-                        st.scene = s.unwrap_or(0);
-                    }
-                    Heading::Epilogue => st.scene = 0,
-                    Heading::End => {}
-                }
-                st.speaker = None;
-                st.in_direction = None;
-                st.after_heading = matches!(h, Heading::Act(..) | Heading::Scene(_) | Heading::Opening(Some(_)));
-                let up = t.to_uppercase();
-                st.role = if up.contains("PROLOGUE") {
-                    Some("PROLOGUE")
-                } else if up.contains("EPILOGUE") {
-                    Some("EPILOGUE")
-                } else {
-                    None
-                };
-                ctx.push(st.act, st.scene, None, Kind::Heading, i, t);
-                continue;
-            }
+/// Headings, a scene's location, and speaker lines. Returns whether the line was one.
+fn structural_line(ctx: &mut Ctx, layout: &Layout, st: &mut PlayState, line: &mut PlayLine) -> bool {
+    if let Some(h) = parse_heading(line.raw) {
+        st.enter_heading(h, line.t);
+        ctx.push(st.act, st.scene, None, Kind::Heading, line.i, line.t);
+        return true;
+    }
+    if is_location(layout, line) {
+        ctx.push(st.act, st.scene, None, Kind::Heading, line.i, line.t);
+        return true;
+    }
+    let Some((name, rest)) = line.speaker.take() else { return false };
+    let id = ctx.speaker_id(name);
+    st.speaker = Some(id);
+    st.role = None;
+    st.in_direction = None;
+    let name_part = &line.t[..line.t.len() - rest.len()];
+    ctx.push(st.act, st.scene, Some(id), Kind::Speaker, line.i, name_part.trim_end_matches(['.', ' ']));
+    if !rest.is_empty() {
+        push_speech_at(ctx, st, line.i, line.ind, rest);
+    }
+    true
+}
 
-            // A scene's location on the line right after its heading (1994 edition).
-            let not_a_speech = match speaker {
-                None => true,
-                Some(_) => layout.hanging && ind != layout.speaker_indent,
-            };
-            let short = t.split_whitespace().count() <= 12;
-            let at_speech = layout.hanging && ind == layout.cont_indent;
-            if after_heading && not_a_speech && short && !at_speech && !t.starts_with('[') && !contains_strong_direction(t) {
-                ctx.push(st.act, st.scene, None, Kind::Heading, i, t);
-                continue;
-            }
+/// A scene's location on the line right after its heading (1994 edition).
+fn is_location(layout: &Layout, line: &PlayLine) -> bool {
+    let not_a_speech = line.speaker.is_none() || (layout.hanging && line.ind != layout.speaker_indent);
+    let short = line.t.split_whitespace().count() <= 12;
+    let at_speech = layout.hanging && line.ind == layout.cont_indent;
+    let direction = line.t.starts_with('[') || contains_strong_direction(line.t);
+    line.after_heading && not_a_speech && short && !at_speech && !direction
+}
 
-            if let Some((name, rest)) = speaker {
-                let id = ctx.speaker_id(name);
-                st.speaker = Some(id);
-                st.role = None;
-                st.in_direction = None;
-                let name_part = &t[..t.len() - rest.len()];
-                ctx.push(st.act, st.scene, Some(id), Kind::Speaker, i, name_part.trim_end_matches(['.', ' ']));
-                if !rest.is_empty() {
-                    push_speech_at(ctx, &mut st, i, ind, rest);
-                }
-                continue;
-            }
-        }
+/// Continuation of a multi-line direction. Returns whether the line was one.
+fn continue_direction(ctx: &mut Ctx, layout: &Layout, st: &mut PlayState, line: &PlayLine) -> bool {
+    let Some(dir_indent) = st.in_direction else { return false };
+    let speech_resumes = layout.hanging && line.ind != dir_indent && layout.is_speech_indent(line.ind);
+    let drifted = layout.hanging && line.ind.abs_diff(dir_indent) > 8;
+    if speech_resumes || drifted {
+        st.in_direction = None;
+        return false;
+    }
+    push_with_brackets(ctx, st, line.i, line.ind, line.t, Kind::Direction);
+    true
+}
 
-        // Continuation of a multi-line direction.
-        if let Some(dir_indent) = st.in_direction {
-            let speech_resumes = layout.hanging && ind != dir_indent && layout.is_speech_indent(ind);
-            let drifted = layout.hanging && ind.abs_diff(dir_indent) > 8;
-            if !speech_resumes && !drifted {
-                push_with_brackets(ctx, &mut st, i, ind, t, Kind::Direction);
-                continue;
-            }
-            st.in_direction = None;
-        }
+/// Song titles and stage directions; anything else is noted as speech. Returns whether the line was handled.
+fn set_apart_line(ctx: &mut Ctx, layout: &Layout, st: &mut PlayState, line: &PlayLine) -> bool {
+    let set_apart = !layout.is_speech_indent(line.ind);
+    let off_speech = layout.hanging && set_apart;
+    // Song titles and repeated titles in capitals.
+    if off_speech && is_caps_line(line.t) && !line.t.starts_with('[') {
+        ctx.push(st.act, st.scene, None, Kind::Heading, line.i, line.t);
+        return true;
+    }
+    if starts_direction(layout, line, set_apart) {
+        st.in_direction = Some(line.ind);
+        push_with_brackets(ctx, st, line.i, line.ind, line.t, Kind::Direction);
+        return true;
+    }
+    note_speech(ctx, layout, st, line);
+    false
+}
 
-        if st.in_bracket.is_none() {
-            let strong = STRONG_DIRECTIONS.contains(&fw.as_str());
-            let weak = WEAK_DIRECTIONS.contains(&fw.as_str()) || ACTION_WORDS.contains(&fw.as_str());
-            let set_apart = !layout.is_speech_indent(ind);
-            let off_speech = layout.hanging && set_apart;
-            // Judge the line without a right-aligned "Exeunt" at its end.
-            let head = trailing_direction(t).map_or(t, |at| &t[..at]);
-            // Song titles and repeated titles in capitals.
-            if off_speech && is_caps_line(t) && !t.starts_with('[') {
-                ctx.push(st.act, st.scene, None, Kind::Heading, i, t);
-                continue;
-            }
-            // Exit / Exeunt / Re-enter never start a spoken line (checked against the
-            // 1994 text), while "Enter" can ("Enter the house").
-            let always = matches!(fw.as_str(), "exit" | "exeunt" | "re-enter" | "reenter" | "manet" | "manent");
-            let starts_direction = always
-                || (strong && (para_start || set_apart))
-                || (weak && set_apart && ind > layout.cont_indent && (para_start || layout.hanging))
-                // 1994 edition: set apart from speech and worded like a direction.
-                || (off_speech && looks_like_direction(head));
-            if starts_direction {
-                st.in_direction = Some(ind);
-                push_with_brackets(ctx, &mut st, i, ind, t, Kind::Direction);
-                continue;
-            }
-            // An unnamed prologue/epilogue speech belongs to that role.
-            if st.speaker.is_none() {
-                if let Some(role) = st.role {
-                    st.speaker = Some(ctx.speaker_id(role.to_string()));
-                }
-            }
-            if para_start && ind > layout.cont_indent && !t.starts_with('[') {
-                ctx.review.indented_text_starts.push((ctx.work, i as u32));
-            }
-            if st.speaker.is_none() && !t.starts_with('[') {
-                ctx.review.unattributed_text.push((ctx.work, i as u32));
-            }
-        }
-        push_speech_at(ctx, &mut st, i, ind, t);
+fn starts_direction(layout: &Layout, line: &PlayLine, set_apart: bool) -> bool {
+    let fw = line.fw.as_str();
+    // Exit / Exeunt / Re-enter never start a spoken line (checked against the
+    // 1994 text), while "Enter" can ("Enter the house").
+    let always = matches!(fw, "exit" | "exeunt" | "re-enter" | "reenter" | "manet" | "manent");
+    let strong = STRONG_DIRECTIONS.contains(&fw) && (line.para_start || set_apart);
+    // 1994 edition: set apart from speech and worded like a direction.
+    let worded = layout.hanging && set_apart && looks_like_direction(without_trailing_direction(line.t));
+    always || strong || weak_direction_start(layout, line, set_apart) || worded
+}
+
+/// "Music", "Dies", "Sings"… start a direction only when the line is indented past the speech.
+fn weak_direction_start(layout: &Layout, line: &PlayLine, set_apart: bool) -> bool {
+    let fw = line.fw.as_str();
+    let weak = WEAK_DIRECTIONS.contains(&fw) || ACTION_WORDS.contains(&fw);
+    weak && set_apart && line.ind > layout.cont_indent && (line.para_start || layout.hanging)
+}
+
+/// The line without a right-aligned "Exeunt" at its end.
+fn without_trailing_direction(t: &str) -> &str {
+    trailing_direction(t).map_or(t, |at| &t[..at])
+}
+
+/// Bookkeeping for a line of speech: who speaks it, and the review lists.
+fn note_speech(ctx: &mut Ctx, layout: &Layout, st: &mut PlayState, line: &PlayLine) {
+    // An unnamed prologue/epilogue speech belongs to that role.
+    if let (None, Some(role)) = (st.speaker, st.role) {
+        st.speaker = Some(ctx.speaker_id(role.to_string()));
+    }
+    let bracketed = line.t.starts_with('[');
+    if line.para_start && line.ind > layout.cont_indent && !bracketed {
+        ctx.review.indented_text_starts.push((ctx.work, line.i as u32));
+    }
+    if st.speaker.is_none() && !bracketed {
+        ctx.review.unattributed_text.push((ctx.work, line.i as u32));
     }
 }
 
