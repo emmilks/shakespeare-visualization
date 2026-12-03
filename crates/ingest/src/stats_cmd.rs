@@ -16,33 +16,32 @@ pub struct StatsArgs {
 
 pub fn run_stats(ix: &Index, a: &StatsArgs) -> String {
     match stats::resolve(ix, &a.query, a.stage) {
-        Resolved::NotFound { query, suggestions, stage_only } => {
-            if a.json {
-                return stats::not_found_json(&query, &suggestions, stage_only).to_string();
-            }
-            let mut s = format!("\"{query}\" is not in the corpus");
-            if stage_only {
-                s.push_str(" as spoken text; it only occurs in speaker names or stage directions (try --stage)");
-            }
-            s.push('.');
-            if !suggestions.is_empty() {
-                let _ = write!(s, " Did you mean: {}?", suggestions.join(", "));
-            }
-            s
-        }
+        Resolved::NotFound { query, suggestions, stage_only } => not_found(&query, &suggestions, stage_only, a.json),
         Resolved::Found(q) => {
             let st = stats::compute(ix, &q, a.stage);
             let kw = stats::kwic(ix, &q, a.stage, 0, a.kwic);
             if a.json {
-                return format!(
-                    "{{\"stats\":{},\"kwic\":{}}}",
-                    st.to_json(),
-                    kw.to_json()
-                );
+                format!("{{\"stats\":{},\"kwic\":{}}}", st.to_json(), kw.to_json())
+            } else {
+                render(ix, &st, &kw)
             }
-            render(ix, &st, &kw)
         }
     }
+}
+
+fn not_found(query: &str, suggestions: &[String], stage_only: bool, json: bool) -> String {
+    if json {
+        return stats::not_found_json(query, suggestions, stage_only).to_string();
+    }
+    let mut s = format!("\"{query}\" is not in the corpus");
+    if stage_only {
+        s.push_str(" as spoken text; it only occurs in speaker names or stage directions (try --stage)");
+    }
+    s.push('.');
+    if !suggestions.is_empty() {
+        let _ = write!(s, " Did you mean: {}?", suggestions.join(", "));
+    }
+    s
 }
 
 pub fn run_complete(ix: &Index, prefix: &str, stage: bool) -> String {
@@ -59,18 +58,14 @@ pub fn run_complete(ix: &Index, prefix: &str, stage: bool) -> String {
     s
 }
 
+/// `1234567` → `1,234,567`.
 fn thousands(n: u64) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
+    let digits = n.to_string();
+    let groups: Vec<&str> = digits.as_bytes().rchunks(3).rev().filter_map(|g| std::str::from_utf8(g).ok()).collect();
+    groups.join(",")
 }
 
+/// "Hamlet 3.1, HAMLET (line 1234)"; prologues, sonnet numbers and poems as fits.
 fn place(ix: &Index, l: &Location) -> String {
     let work = &ix.corpus.seg.works[l.work as usize];
     let mut s = l.work_short.clone();
@@ -122,8 +117,17 @@ fn sparkline(values: &[u64]) -> String {
 }
 
 fn render(ix: &Index, s: &Stats, kw: &stats::Kwic) -> String {
-    let seg = &ix.corpus.seg;
     let mut o = String::new();
+    heading(&mut o, ix, s);
+    overview(&mut o, ix, s);
+    trie_facts(&mut o, s);
+    distribution(&mut o, ix, s);
+    speakers_and_collocates(&mut o, s);
+    concordance(&mut o, ix, kw);
+    o
+}
+
+fn heading(o: &mut String, ix: &Index, s: &Stats) {
     let what = if s.is_word { "word".to_string() } else { format!("prefix, {} words", s.distinct_words) };
     let mode = if s.include_stage {
         "including speaker names and stage directions"
@@ -131,8 +135,11 @@ fn render(ix: &Index, s: &Stats, kw: &stats::Kwic) -> String {
         "spoken text only (add --stage to include speaker names and stage directions)"
     };
     let _ = writeln!(o, "\"{}\" — {what} · {mode}", s.query);
-    let _ = writeln!(o, "Corpus: {} ({} counted words)\n", seg.edition.as_str(), thousands(s.corpus_tokens));
+    let _ = writeln!(o, "Corpus: {} ({} counted words)\n", ix.corpus.seg.edition.as_str(), thousands(s.corpus_tokens));
+}
 
+/// Occurrences, spread across works, and the first and last occurrence.
+fn overview(o: &mut String, ix: &Index, s: &Stats) {
     let _ = write!(o, "  Occurrences   {}  ({:.1} per million words", thousands(s.frequency), s.per_million);
     if let (Some(r), Some(p)) = (s.rank, s.top_percent) {
         let _ = write!(o, "; rank {} of {}, top {:.2}%", thousands(u64::from(r)), thousands(u64::from(s.vocab_size)), p);
@@ -142,7 +149,7 @@ fn render(ix: &Index, s: &Stats, kw: &stats::Kwic) -> String {
         o,
         "  Works         appears in {} of {}; dispersion DP {:.3} (0 = spread like the corpus, 1 = concentrated)",
         s.works_containing,
-        seg.works.len(),
+        ix.corpus.seg.works.len(),
         s.dispersion_dp
     );
     if let Some(w) = &s.unique_work {
@@ -151,13 +158,15 @@ fn render(ix: &Index, s: &Stats, kw: &stats::Kwic) -> String {
     if s.hapax {
         let _ = writeln!(o, "  Hapax         occurs exactly once in the corpus");
     }
-    if let Some(f) = &s.first {
-        let _ = writeln!(o, "  First         {}", place(ix, f));
+    for (label, l) in [("First", &s.first), ("Last ", &s.last)] {
+        if let Some(l) = l {
+            let _ = writeln!(o, "  {label}         {}", place(ix, l));
+        }
     }
-    if let Some(l) = &s.last {
-        let _ = writeln!(o, "  Last          {}", place(ix, l));
-    }
+}
 
+/// The query's place in the trie, and for a prefix the words under it.
+fn trie_facts(o: &mut String, s: &Stats) {
     let t = &s.trie;
     let _ = writeln!(o, "\nTRIE");
     let _ = writeln!(o, "  Depth {} · {} words start with \"{}\" · {} extend it", t.depth, thousands(u64::from(t.words_with_prefix)), s.query, thousands(u64::from(t.extensions)));
@@ -168,24 +177,26 @@ fn render(ix: &Index, s: &Stats, kw: &stats::Kwic) -> String {
         t.siblings,
         t.share_of_parent * 100.0
     );
-
-    if !s.is_word {
-        let _ = writeln!(o, "\nWORDS UNDER THE PREFIX (top {})", s.words.len().min(15));
-        for (w, c) in s.words.iter().take(15) {
-            let _ = writeln!(o, "  {:<24} {:>8}", w, thousands(*c));
-        }
+    if s.is_word {
+        return;
     }
+    let _ = writeln!(o, "\nWORDS UNDER THE PREFIX (top {})", s.words.len().min(15));
+    for (w, c) in s.words.iter().take(15) {
+        let _ = writeln!(o, "  {:<24} {:>8}", w, thousands(*c));
+    }
+}
 
+/// By genre, and the works with the highest rate.
+fn distribution(o: &mut String, ix: &Index, s: &Stats) {
     let _ = writeln!(o, "\nBY GENRE");
     for g in &s.by_genre {
         let _ = writeln!(o, "  {:<8} {:>8}  {:>7.2} per 10k words", g.genre, thousands(g.count), g.per_10k);
     }
-
     let mut works: Vec<_> = s.by_work.iter().filter(|w| w.count > 0).collect();
     works.sort_by(|a, b| b.per_10k.total_cmp(&a.per_10k));
     let _ = writeln!(o, "\nBY WORK (highest rate first, top 12 of {})", works.len());
     for w in works.iter().take(12) {
-        let work = &seg.works[w.work as usize];
+        let work = &ix.corpus.seg.works[w.work as usize];
         let _ = writeln!(
             o,
             "  {:<30} {:>6} {:>7.2} per 10k  ({}, {})",
@@ -196,11 +207,14 @@ fn render(ix: &Index, s: &Stats, kw: &stats::Kwic) -> String {
             work.year.map_or("?".into(), |y| format!("c. {y}"))
         );
     }
+}
 
+/// Top speakers, collocates and the position-in-play histogram.
+fn speakers_and_collocates(o: &mut String, s: &Stats) {
     let _ = writeln!(o, "\nTOP SPEAKERS (by count)");
-    speakers_table(&mut o, &s.top_speakers);
+    speakers_table(o, &s.top_speakers);
     let _ = writeln!(o, "\nTOP SPEAKERS (by rate, speakers with ≥ {} words)", stats::MIN_SPEAKER_WORDS);
-    speakers_table(&mut o, &s.top_speakers_by_rate);
+    speakers_table(o, &s.top_speakers_by_rate);
 
     let _ = writeln!(o, "\nCOLLOCATES (within {} words, log-likelihood; function words left out)", stats::WINDOW);
     for c in s.collocates.iter().take(15) {
@@ -211,18 +225,106 @@ fn render(ix: &Index, s: &Stats, kw: &stats::Kwic) -> String {
 
     let _ = writeln!(o, "\nPOSITION WITHIN PLAYS (start → end, {} bins)", stats::POSITION_BINS);
     let _ = writeln!(o, "  {}  {:?}", sparkline(&s.position_histogram), s.position_histogram);
+}
 
-    if !kw.entries.is_empty() {
-        let _ = writeln!(o, "\nCONCORDANCE (first {} of {})", kw.entries.len(), thousands(kw.total));
-        for e in &kw.entries {
-            let left: String = {
-                let chars: Vec<char> = e.before.chars().collect();
-                let keep = chars.len().saturating_sub(40);
-                let s: String = chars[keep..].iter().collect();
-                if keep > 0 { format!("…{s}") } else { s }
-            };
-            let _ = writeln!(o, "  {:>41}[{}]{:<41}  {}", left, e.matched, truncate(&e.after, 41), place(ix, &e.location));
-        }
+/// The first lines, with up to 40 characters of context on the left.
+fn concordance(o: &mut String, ix: &Index, kw: &stats::Kwic) {
+    if kw.entries.is_empty() {
+        return;
     }
-    o
+    let _ = writeln!(o, "\nCONCORDANCE (first {} of {})", kw.entries.len(), thousands(kw.total));
+    for e in &kw.entries {
+        let chars: Vec<char> = e.before.chars().collect();
+        let keep = chars.len().saturating_sub(40);
+        let left: String = chars[keep..].iter().collect();
+        let left = if keep > 0 { format!("…{left}") } else { left };
+        let _ = writeln!(o, "  {:>41}[{}]{:<41}  {}", left, e.matched, truncate(&e.after, 41), place(ix, &e.location));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::fixture_index;
+
+    fn stats_text(ix: &Index, query: &str, stage: bool) -> String {
+        run_stats(ix, &StatsArgs { query: query.into(), stage, json: false, kwic: 10 })
+    }
+
+    #[test]
+    fn a_word_gets_the_full_report() {
+        let ix = fixture_index();
+        let out = stats_text(&ix, "love", false);
+        assert!(out.starts_with("\"love\" — word · spoken text only"), "{out}");
+        for section in ["Occurrences", "TRIE", "BY GENRE", "BY WORK", "TOP SPEAKERS", "COLLOCATES", "POSITION WITHIN PLAYS", "CONCORDANCE"] {
+            assert!(out.contains(section), "missing {section}");
+        }
+        assert!(out.contains("[love]"), "the match is marked in the concordance");
+        assert!(out.contains("Romeo and Juliet 1.1, ROMEO"), "{out}");
+    }
+
+    #[test]
+    fn places_name_prologues_sonnets_and_poems() {
+        let ix = fixture_index();
+        assert!(stats_text(&ix, "households", false).contains("(prologue/induction), CHORUS"));
+        assert!(stats_text(&ix, "creatures", false).contains("Sonnets §1"));
+        let poem = stats_text(&ix, "sun", false);
+        assert!(poem.contains("Unique to     Venus and Adonis") && poem.contains("Hapax"), "{poem}");
+    }
+
+    #[test]
+    fn a_prefix_lists_its_words() {
+        let ix = fixture_index();
+        let out = stats_text(&ix, "lov", true);
+        assert!(out.contains("prefix, ") && out.contains("including speaker names"), "{out}");
+        assert!(out.contains("WORDS UNDER THE PREFIX"));
+    }
+
+    #[test]
+    fn not_found_suggests_and_points_to_stage_text() {
+        let ix = fixture_index();
+        assert!(stats_text(&ix, "lvoe", false).starts_with("\"lvoe\" is not in the corpus. Did you mean: love"));
+        let stage_only = stats_text(&ix, "exeunt", false);
+        assert!(stage_only.contains("(try --stage)"), "{stage_only}");
+        let json = run_stats(&ix, &StatsArgs { query: "zzzz".into(), stage: false, json: true, kwic: 10 });
+        assert!(json.starts_with('{') && json.contains("\"found\":false"), "{json}");
+    }
+
+    #[test]
+    fn json_has_stats_and_kwic() {
+        let ix = fixture_index();
+        let json = run_stats(&ix, &StatsArgs { query: "love".into(), stage: false, json: true, kwic: 1 });
+        assert!(json.starts_with("{\"stats\":{") && json.contains(",\"kwic\":{"), "{json}");
+    }
+
+    #[test]
+    fn completions_by_frequency() {
+        let ix = fixture_index();
+        assert!(run_complete(&ix, "LO", false).starts_with("Most frequent words starting with \"lo\":\n  lo"));
+        assert_eq!(run_complete(&ix, "zzz", false), "No words start with \"zzz\".");
+    }
+
+    #[test]
+    fn helpers_format_numbers_and_text() {
+        assert_eq!(thousands(0), "0");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(1_234_567), "1,234,567");
+        assert_eq!(truncate("abcdef", 4), "abc…");
+        assert_eq!(truncate("abc", 4), "abc");
+        assert_eq!(sparkline(&[0, 5, 10]), "▁▅█");
+    }
+
+    #[test]
+    fn long_left_context_is_cut() {
+        let ix = fixture_index();
+        let mut o = String::new();
+        let q = match stats::resolve(&ix, "end", false) {
+            Resolved::Found(q) => q,
+            Resolved::NotFound { .. } => panic!("\"end\" is in the fixture"),
+        };
+        let mut kw = stats::kwic(&ix, &q, false, 0, 1);
+        kw.entries[0].before = "x".repeat(50);
+        concordance(&mut o, &ix, &kw);
+        assert!(o.contains(&format!("…{}[", "x".repeat(40))), "{o}");
+    }
 }

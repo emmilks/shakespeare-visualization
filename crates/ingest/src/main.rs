@@ -205,7 +205,7 @@ fn load_index(root: &Path) -> Result<Index, String> {
 mod test_support {
     use std::path::{Path, PathBuf};
 
-    use corpus::Corpus;
+    use corpus::{Corpus, Index};
 
     /// The small modern-edition text (sonnets, part of Romeo and Juliet, Venus and Adonis).
     pub fn fixture_path() -> PathBuf {
@@ -214,6 +214,10 @@ mod test_support {
 
     pub fn fixture_corpus() -> Corpus {
         Corpus::build(&std::fs::read_to_string(fixture_path()).expect("fixture"))
+    }
+
+    pub fn fixture_index() -> Index {
+        Index::new(fixture_corpus())
     }
 
     /// A fresh, empty directory for one test.
