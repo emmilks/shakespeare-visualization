@@ -5,11 +5,12 @@ use std::collections::HashMap;
 
 use crate::ids::{to_u16, to_u32};
 use crate::index::{genre_index, mode, Index, GENRES};
-use crate::json::Json;
+use crate::json;
 use crate::segment::Kind;
 use crate::tokenize::{normalize_query, tokenize_spans};
 use crate::trie::NodeId;
 use crate::works::Genre;
+use serde::Serialize;
 
 /// Bins in the position-within-play histogram.
 pub const POSITION_BINS: usize = 20;
@@ -108,7 +109,7 @@ fn not_found(ix: &Index, text: String, m: usize, stage_only: bool) -> Resolved {
 // Result types
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Location {
     pub work: u16,
     pub work_short: String,
@@ -119,34 +120,37 @@ pub struct Location {
     pub line_number: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct WorkCount {
     pub work: u16,
     pub count: u64,
     /// Counted tokens in the work.
     pub tokens: u64,
+    #[serde(serialize_with = "json::num")]
     pub per_10k: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct GenreCount {
     pub genre: &'static str,
     pub count: u64,
     pub tokens: u64,
+    #[serde(serialize_with = "json::num")]
     pub per_10k: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct SpeakerCount {
     pub name: String,
     pub work_short: String,
     pub count: u64,
     /// Total words this speaker speaks.
     pub speaker_words: u64,
+    #[serde(serialize_with = "json::num")]
     pub per_1k: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Collocate {
     pub word: String,
     /// Times it occurs within the window.
@@ -154,10 +158,11 @@ pub struct Collocate {
     /// Its total frequency.
     pub total: u64,
     /// Log-likelihood (G²) of the association; larger is stronger.
+    #[serde(serialize_with = "json::num")]
     pub ll: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct TrieFacts {
     /// Characters in the query.
     pub depth: u16,
@@ -169,21 +174,24 @@ pub struct TrieFacts {
     /// Other branches at the same point (children of the parent node, minus this one).
     pub siblings: u32,
     /// This branch's share of all occurrences under the parent node.
+    #[serde(serialize_with = "json::num")]
     pub share_of_parent: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Stats {
     pub query: String,
     pub is_word: bool,
     pub include_stage: bool,
     pub frequency: u64,
     pub corpus_tokens: u64,
+    #[serde(serialize_with = "json::num")]
     pub per_million: f64,
     /// Rank among all words by frequency (1 = most frequent); words only.
     pub rank: Option<u32>,
     pub vocab_size: u32,
     /// Rank as a percentage of the vocabulary (0.1 = in the top 0.1%).
+    #[serde(serialize_with = "json::opt_num")]
     pub top_percent: Option<f64>,
     /// Distinct words covered (1 for a word).
     pub distinct_words: u32,
@@ -194,6 +202,7 @@ pub struct Stats {
     pub works_containing: u32,
     /// Gries' deviation of proportions across works: 0 = spread exactly like
     /// the corpus, 1 = all in one tiny work.
+    #[serde(serialize_with = "json::num")]
     pub dispersion_dp: f64,
     pub top_speakers: Vec<SpeakerCount>,
     /// Speakers with at least [`MIN_SPEAKER_WORDS`] words, by rate.
@@ -502,7 +511,7 @@ fn log_likelihood(k11: f64, k12: f64, k21: f64, k22: f64) -> f64 {
 // Concordance (KWIC)
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct KwicEntry {
     pub location: Location,
     /// The source line split around the match.
@@ -511,7 +520,7 @@ pub struct KwicEntry {
     pub after: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Kwic {
     pub total: u64,
     pub offset: u64,
@@ -615,186 +624,105 @@ fn kwic_entry(ix: &Index, t: u32) -> KwicEntry {
 // Corpus overview
 // ---------------------------------------------------------------------------
 
-pub fn corpus_summary(ix: &Index) -> Json {
+/// One work in the corpus overview.
+#[derive(Serialize)]
+struct WorkInfo<'a> {
+    id: u32,
+    title: &'a str,
+    short: &'a str,
+    genre: &'static str,
+    year: Option<u16>,
+    kind: &'static str,
+    /// Counted tokens per mode.
+    tokens: [u64; 2],
+}
+
+/// The corpus overview: edition, totals per mode, works and Zipf curve samples.
+#[derive(Serialize)]
+struct Summary<'a> {
+    edition: &'static str,
+    tokens: [u64; 2],
+    vocab_size: [u32; 2],
+    works: Vec<WorkInfo<'a>>,
+    zipf: [Vec<(u32, u64)>; 2],
+}
+
+/// The corpus overview as JSON (see [`Summary`]).
+pub fn corpus_summary(ix: &Index) -> String {
     let seg = &ix.corpus.seg;
     let works = seg
         .works
         .iter()
         .enumerate()
-        .map(|(w, work)| {
-            Json::Obj(vec![
-                ("id", Json::int(to_u32(w))),
-                ("title", Json::str(&work.title)),
-                ("short", Json::str(&work.short)),
-                ("genre", Json::str(work.genre.as_str())),
-                ("year", Json::opt(work.year, Json::int)),
-                ("kind", Json::str(work.kind.as_str())),
-                ("tokens", Json::Arr(vec![Json::int(ix.work_totals[0][w]), Json::int(ix.work_totals[1][w])])),
-            ])
+        .map(|(w, work)| WorkInfo {
+            id: to_u32(w),
+            title: &work.title,
+            short: &work.short,
+            genre: work.genre.as_str(),
+            year: work.year,
+            kind: work.kind.as_str(),
+            tokens: [ix.work_totals[0][w], ix.work_totals[1][w]],
         })
         .collect();
-    let zipf = |m: usize| {
-        Json::Arr(ix.zipf_curve(m, 60).into_iter().map(|(r, c)| Json::Arr(vec![Json::int(r), Json::int(c)])).collect())
-    };
-    Json::Obj(vec![
-        ("edition", Json::str(seg.edition.as_str())),
-        ("tokens", Json::Arr(vec![Json::int(ix.totals[0]), Json::int(ix.totals[1])])),
-        ("vocab_size", Json::Arr(vec![Json::int(ix.vocab_size[0]), Json::int(ix.vocab_size[1])])),
-        ("works", Json::Arr(works)),
-        ("zipf", Json::Arr(vec![zipf(0), zipf(1)])),
-    ])
+    json::to_string(&Summary {
+        edition: seg.edition.as_str(),
+        tokens: ix.totals,
+        vocab_size: ix.vocab_size,
+        works,
+        zipf: [ix.zipf_curve(0, 60), ix.zipf_curve(1, 60)],
+    })
 }
 
 // ---------------------------------------------------------------------------
 // JSON
 // ---------------------------------------------------------------------------
 
-impl Location {
-    pub fn to_json(&self) -> Json {
-        Json::Obj(vec![
-            ("work", Json::int(self.work)),
-            ("work_short", Json::str(&self.work_short)),
-            ("act", Json::int(self.act)),
-            ("scene", Json::int(self.scene)),
-            ("speaker", Json::opt(self.speaker.as_deref(), Json::str)),
-            ("line_number", Json::int(self.line_number)),
-        ])
-    }
-}
-
-impl SpeakerCount {
-    fn to_json(&self) -> Json {
-        Json::Obj(vec![
-            ("name", Json::str(&self.name)),
-            ("work_short", Json::str(&self.work_short)),
-            ("count", Json::int(self.count)),
-            ("speaker_words", Json::int(self.speaker_words)),
-            ("per_1k", Json::num(self.per_1k)),
-        ])
-    }
+/// A found result: `{"found": true}` followed by the result's own fields.
+#[derive(Serialize)]
+struct Found<'a, T> {
+    found: bool,
+    #[serde(flatten)]
+    result: &'a T,
 }
 
 impl Stats {
-    pub fn to_json(&self) -> Json {
-        Json::Obj(vec![
-            ("found", Json::Bool(true)),
-            ("query", Json::str(&self.query)),
-            ("is_word", Json::Bool(self.is_word)),
-            ("include_stage", Json::Bool(self.include_stage)),
-            ("frequency", Json::int(self.frequency)),
-            ("corpus_tokens", Json::int(self.corpus_tokens)),
-            ("per_million", Json::num(self.per_million)),
-            ("rank", Json::opt(self.rank, Json::int)),
-            ("vocab_size", Json::int(self.vocab_size)),
-            ("top_percent", Json::opt(self.top_percent, Json::num)),
-            ("distinct_words", Json::int(self.distinct_words)),
-            (
-                "words",
-                Json::Arr(self.words.iter().map(|(w, c)| Json::Arr(vec![Json::str(w), Json::int(*c)])).collect()),
-            ),
-            (
-                "by_work",
-                Json::Arr(
-                    self.by_work
-                        .iter()
-                        .map(|w| {
-                            Json::Obj(vec![
-                                ("work", Json::int(w.work)),
-                                ("count", Json::int(w.count)),
-                                ("tokens", Json::int(w.tokens)),
-                                ("per_10k", Json::num(w.per_10k)),
-                            ])
-                        })
-                        .collect(),
-                ),
-            ),
-            (
-                "by_genre",
-                Json::Arr(
-                    self.by_genre
-                        .iter()
-                        .map(|g| {
-                            Json::Obj(vec![
-                                ("genre", Json::str(g.genre)),
-                                ("count", Json::int(g.count)),
-                                ("tokens", Json::int(g.tokens)),
-                                ("per_10k", Json::num(g.per_10k)),
-                            ])
-                        })
-                        .collect(),
-                ),
-            ),
-            ("works_containing", Json::int(self.works_containing)),
-            ("dispersion_dp", Json::num(self.dispersion_dp)),
-            ("top_speakers", Json::Arr(self.top_speakers.iter().map(SpeakerCount::to_json).collect())),
-            ("top_speakers_by_rate", Json::Arr(self.top_speakers_by_rate.iter().map(SpeakerCount::to_json).collect())),
-            ("collocates", collocates_json(&self.collocates)),
-            ("collocates_all", collocates_json(&self.collocates_all)),
-            ("position_histogram", Json::Arr(self.position_histogram.iter().map(|&c| Json::int(c)).collect())),
-            (
-                "trie",
-                Json::Obj(vec![
-                    ("depth", Json::int(self.trie.depth)),
-                    ("words_with_prefix", Json::int(self.trie.words_with_prefix)),
-                    ("extensions", Json::int(self.trie.extensions)),
-                    ("longest_extension", Json::opt(self.trie.longest_extension.as_deref(), Json::str)),
-                    ("siblings", Json::int(self.trie.siblings)),
-                    ("share_of_parent", Json::num(self.trie.share_of_parent)),
-                ]),
-            ),
-            ("first", Json::opt(self.first.as_ref(), Location::to_json)),
-            ("last", Json::opt(self.last.as_ref(), Location::to_json)),
-            ("hapax", Json::Bool(self.hapax)),
-            ("unique_work", Json::opt(self.unique_work.as_deref(), Json::str)),
-        ])
+    /// `{"found": true, ...}`, the answer the browser gets.
+    pub fn to_json(&self) -> String {
+        json::to_string(&Found { found: true, result: self })
     }
-}
-
-fn collocates_json(list: &[Collocate]) -> Json {
-    Json::Arr(
-        list.iter()
-            .map(|c| {
-                Json::Obj(vec![
-                    ("word", Json::str(&c.word)),
-                    ("together", Json::int(c.together)),
-                    ("total", Json::int(c.total)),
-                    ("ll", Json::num(c.ll)),
-                ])
-            })
-            .collect(),
-    )
 }
 
 impl Kwic {
-    pub fn to_json(&self) -> Json {
-        Json::Obj(vec![
-            ("total", Json::int(self.total)),
-            ("offset", Json::int(self.offset)),
-            (
-                "entries",
-                Json::Arr(
-                    self.entries
-                        .iter()
-                        .map(|e| {
-                            Json::Obj(vec![
-                                ("location", e.location.to_json()),
-                                ("before", Json::str(&e.before)),
-                                ("matched", Json::str(&e.matched)),
-                                ("after", Json::str(&e.after)),
-                            ])
-                        })
-                        .collect(),
-                ),
-            ),
-        ])
+    pub fn to_json(&self) -> String {
+        json::to_string(self)
     }
 }
 
-pub fn not_found_json(query: &str, suggestions: &[String], stage_only: bool) -> Json {
-    Json::Obj(vec![
-        ("found", Json::Bool(false)),
-        ("query", Json::str(query)),
-        ("suggestions", Json::Arr(suggestions.iter().map(Json::str).collect())),
-        ("stage_only", Json::Bool(stage_only)),
-    ])
+#[derive(Serialize)]
+struct NotFound<'a> {
+    found: bool,
+    query: &'a str,
+    suggestions: &'a [String],
+    stage_only: bool,
+}
+
+/// `{"found": false, query, suggestions, stage_only}`.
+pub fn not_found_json(query: &str, suggestions: &[String], stage_only: bool) -> String {
+    json::to_string(&NotFound { found: false, query, suggestions, stage_only })
+}
+
+#[derive(Serialize)]
+struct Completion<'a> {
+    word: &'a str,
+    count: u64,
+}
+
+/// The `limit` most frequent words starting with `prefix`, as `[{word, count}]`.
+pub fn completions_json(ix: &Index, prefix: &str, limit: usize, include_stage: bool) -> String {
+    let p = normalize_query(prefix);
+    let items = ix.trie.completions(&p, limit, mode(include_stage));
+    let vocab = &ix.corpus.vocab;
+    let list: Vec<Completion> =
+        items.into_iter().filter_map(|(w, count)| Some(Completion { word: vocab.get(w as usize)?, count })).collect();
+    json::to_string(&list)
 }

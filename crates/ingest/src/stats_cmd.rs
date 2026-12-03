@@ -29,7 +29,7 @@ pub fn run_stats(ix: &Index, a: &StatsArgs) -> String {
 
 fn not_found(query: &str, suggestions: &[String], stage_only: bool, json: bool) -> String {
     if json {
-        return stats::not_found_json(query, suggestions, stage_only).to_string();
+        return stats::not_found_json(query, suggestions, stage_only);
     }
     let mut s = format!("\"{query}\" is not in the corpus");
     if stage_only {
