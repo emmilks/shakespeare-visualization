@@ -11,60 +11,11 @@ is in "Later": switching to the modern edition before publishing, a deploy job (
 going public, optional speaker-name mapping and gzipped `corpus.bin`, and the "maybe never" idea of generalizing to
 other texts.
 
-### Change process (required for every code change, agreed 2026-12-01)
+### Change process
 
-Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through these steps before it is done:
-
-1. **Lint and fix.** Run every linter and fix what they report:
-   - Rust: `npm run lint:rust` (clippy on the workspace with all targets, plus the `shakespeare-wasm` crate for
-     `wasm32-unknown-unknown`; warnings are errors).
-   - `npm run lint` runs the four web linters:
-     - TypeScript, `lint:ts`: ESLint, with the recommended rules everywhere and type-aware `recommendedTypeChecked` for
-       `src/` (`web/eslint.config.js`).
-     - HTML, `lint:html`: html-validate with `html-validate:recommended` on `index.html` (`web/.htmlvalidate.json`).
-     - CSS, `lint:css`: Biome's recommended lint rules on `src/**/*.css`; its formatter is off (`web/biome.json`).
-     - Markdown, `lint:md`: markdownlint-cli2 on the repo's own `.md` files, with the default rules and line length 120
-       (tables and code blocks exempt) (`.markdownlint-cli2.jsonc` at the repo root).
-     - GitHub Actions, `lint:actions`: actionlint on `.github/workflows/` (installed with `winget install
-       rhysd.actionlint`; CI installs it with `taiki-e/install-action` and also runs shellcheck on the scripts).
-2. **Never change test code to get green.** Tests are `crates/*/tests/`, `#[cfg(test)]` modules, `web/test/`, `web/e2e/`
-   and `web/playwright.config.ts`. Fix the app code instead. The only exceptions are a change the user asked for that
-   intentionally changes behavior (then update the tests and say so), and regenerating real-corpus snapshots after an
-   intended trie-view change (`UPDATE_SNAPSHOTS=1`, review the diff, say so). Adding new tests for code that has none
-   is fine (agreed 2026-12-02); don't modify existing ones unless strictly necessary.
-3. **Run every test suite and the build**, all from `web/`:
-   - `npm run test:rust`: `cargo test --workspace` (102 tests: the corpus crate incl. the real-corpus snapshots on
-     `web/public/corpus.bin` and the segmentation fallbacks, and 21 `ingest` unit tests on the small fixture texts) and
-     `wasm-pack test --node` (6 tests).
-   - `npm run build:wasm`, so the browser runs the current Rust code.
-   - `npm test`: 68 Vitest tests. The DOM ones (`dashboard`, `trie-chart-render`, `main`, `more-stats`, `worker`) run
-     in jsdom with fakes for the API, the WASM module, `ResizeObserver` and the SVG geometry d3 reads; shared results
-     live in `web/test/fixtures.ts`. `main.test.ts` loads the real `index.html` markup.
-   - `npm run crap` (added 2026-12-02): every function's CRAP score must be 8 or less (the tools fail scores above the
-     threshold). `crap:rust` runs the workspace tests under `cargo llvm-cov` and scores them with crap4rs (cognitive
-     complexity, where each `?` counts); `crap:ts` runs Vitest with V8 coverage and scores `src/` with crap4ts
-     (cyclomatic complexity; anonymous callbacks aren't scored). A fully tested function scores its complexity, so keep
-     functions at complexity 8 or less and test them; untested code scores `c² + c`. Write function signatures on one
-     line: crap4ts can't match a multi-line signature to its coverage and scores it as untested. Scripts:
-     `web/scripts/crap-rust.mjs`, `web/scripts/crap-ts.mjs` (they rewrite the coverage files' absolute Windows paths to
-     the relative ones the tools match).
-   - `npm run build`: tsc + Vite.
-   - `npm run test:e2e`: 2 Playwright smoke tests in the installed Microsoft Edge (`PW_CHANNEL=chrome` for Chrome); it
-     starts or reuses the dev server.
-4. **Commit only when everything is clean and green**, with a descriptive message that lists what changed and the checks
-   that passed. If anything fails or a warning can't be fixed without touching tests, stop and report it; don't commit.
-5. **Keep commits small** (agreed 2026-12-02):
-   - Commit as you go, after each logical step; don't do all the work and commit at the end.
-   - Before starting a multi-part task, list the commits you plan to make.
-   - Each commit is one logical change that builds and passes the checks above on its own.
-   - Aim for under ~300 changed lines per commit (excluding lockfiles and generated files); break bigger steps down.
-   - Keep refactors, renames, moves and formatting in separate commits from behavior changes.
-   - Put tests in the same commit as the code they cover.
-   - Never use `git commit --no-verify`.
-
-`npm run check` (in `web/`) runs steps 1 and 3 in order and stops at the first failure. Update the test counts above
-when tests are added. A fresh checkout needs `npm install` and `npm run build:data` first (rebuilds `corpus.bin` and
-`src/wasm/`).
+The change process (linters, tests, CRAP ≤ 8, build, commit rules) and the agent rules live in `CLAUDE.md` at the
+repo root. Current test counts: 102 Rust (incl. 21 for `ingest`), 6 WASM, 68 Vitest, 2 Playwright; update them
+here when tests are added.
 
 ### CI (GitHub Actions)
 
