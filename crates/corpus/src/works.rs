@@ -4,7 +4,7 @@
 //! Years are approximate composition dates (scholarly estimates vary by a few
 //! years); they are only used to order works on a timeline.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Genre {
     Comedy,
     History,
@@ -27,7 +27,7 @@ impl Genre {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum WorkKind {
     Play,
     Sonnets,

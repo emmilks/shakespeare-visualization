@@ -44,7 +44,7 @@ use crate::works::{self, Genre, WorkKind};
 
 /// What a piece of text is. Only `Text` is counted by default; the UI toggle
 /// adds `Speaker` and `Direction`. Headings and front matter are never counted.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Kind {
     /// Spoken lines in plays, and the poems.
@@ -81,7 +81,7 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Edition {
     /// Current gutenberg.org text with `*** START OF` markers.
     Modern,
