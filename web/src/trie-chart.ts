@@ -73,13 +73,13 @@ function pointPath(p: XY): string {
   return `M${q}C${q} ${q} ${q}`;
 }
 
+/** Tooltip and ARIA text for a node or stub (lines separated by "\n"). */
 function describe(d: Datum): string {
   if (isStub(d)) {
     const m = d.more;
     return `${fmt(m.nodes)} more branch${m.nodes === 1 ? "" : "es"} under “${d.parent.prefix}”: ${plural(m.words, "word")}, ${plural(m.count, "occurrence")}. Activate to show more.`;
   }
-  const p = d.prefix || "(all words)";
-  const lines = [p];
+  const lines = [d.prefix || "(all words)"];
   if (d.word) lines.push(`“${d.prefix}”: ${plural(d.count, "occurrence")}`);
   const under = `${plural(d.subtree_words, "word")}, ${plural(d.subtree_count, "occurrence")}`;
   lines.push(d.prefix ? `Starting with “${d.prefix}”: ${under}` : under);
@@ -400,6 +400,16 @@ export function labelGap(focusA: number, focusB: number): number {
   return lineBox(fontSize(Math.max(focusA, focusB))) + 1;
 }
 
+// Signatures stay on one line: crap4ts can't match a multi-line signature to its coverage.
+type PointNode<T> = d3.HierarchyPointNode<T>;
+type Need<T> = (a: PointNode<T>, b: PointNode<T>) => number;
+type Test<T> = (n: PointNode<T>) => boolean;
+type Score<T> = (n: PointNode<T>) => number;
+function isLeaf<T>(n: PointNode<T>): boolean {
+  return !n.children;
+}
+const never = () => false;
+
 /**
  * How much to scale the radial layout's radii so that labels on the same ring are at
  * least `need(a, b)` px apart along the arc (by default LEAF_GAP), capped at MAX_SPREAD.
@@ -409,33 +419,17 @@ export function labelGap(focusA: number, focusB: number): number {
  * wrapping around the circle): two labels on different rings at a similar angle are a
  * ring apart and don't collide, and counting them would inflate the whole tree.
  */
-export function radialSpread<T>(
-  tree: d3.HierarchyPointNode<T>,
-  need: (a: d3.HierarchyPointNode<T>, b: d3.HierarchyPointNode<T>) => number = () => LEAF_GAP,
-  labelled: (n: d3.HierarchyPointNode<T>) => boolean = (n) => !n.children,
-): number {
-  const rings = new Map<number, d3.HierarchyPointNode<T>[]>();
-  for (const n of tree.descendants()) {
-    if (!labelled(n)) continue;
-    const ring = rings.get(n.depth) ?? [];
-    ring.push(n);
-    rings.set(n.depth, ring);
-  }
+export function radialSpread<T>(tree: PointNode<T>, need: Need<T> = () => LEAF_GAP, labelled: Test<T> = isLeaf): number {
+  const rings = labelRings(tree, labelled);
+  if (d3.sum(rings, (r) => r.length) < 3) return 1;
   let worst = 0;
-  let count = 0;
-  for (const ring of rings.values()) {
-    count += ring.length;
-    if (ring.length < 2) continue;
-    ring.sort((a, b) => a.x - b.x);
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i];
+  for (const ring of rings.filter((r) => r.length > 1)) {
+    ring.forEach((a, i) => {
       const b = ring[(i + 1) % ring.length];
-      const turn = i + 1 < ring.length ? b.x - a.x : b.x + 2 * Math.PI - a.x;
-      const gap = turn * Math.min(a.y, b.y);
+      const gap = arcGap(a, b, i + 1 === ring.length);
       if (gap > 0) worst = Math.max(worst, need(a, b) / gap);
-    }
+    });
   }
-  if (count < 3) return 1;
   return worst > 1 ? Math.min(MAX_SPREAD, worst) : 1;
 }
 
@@ -445,76 +439,99 @@ export function radialSpread<T>(
  * order, of two colliding labels the one with the lower `weight` is hidden. Nodes with
  * `keep` are never hidden. Hidden labels stay available as tooltips and ARIA labels.
  */
-export function crowdedLabels<T>(
-  tree: d3.HierarchyPointNode<T>,
-  need: (a: d3.HierarchyPointNode<T>, b: d3.HierarchyPointNode<T>) => number,
-  labelled: (n: d3.HierarchyPointNode<T>) => boolean,
-  weight: (n: d3.HierarchyPointNode<T>) => number,
-  keep: (n: d3.HierarchyPointNode<T>) => boolean = () => false,
-): Set<d3.HierarchyPointNode<T>> {
-  const hidden = new Set<d3.HierarchyPointNode<T>>();
-  const rings = new Map<number, d3.HierarchyPointNode<T>[]>();
-  for (const n of tree.descendants()) {
-    if (!labelled(n)) continue;
-    const ring = rings.get(n.depth) ?? [];
-    ring.push(n);
-    rings.set(n.depth, ring);
-  }
-  const rank = (n: d3.HierarchyPointNode<T>) => (keep(n) ? Infinity : weight(n));
-  for (const ring of rings.values()) {
-    ring.sort((a, b) => a.x - b.x);
-    let last: d3.HierarchyPointNode<T> | null = null;
-    for (const n of ring) {
-      if (last && (n.x - last.x) * Math.min(n.y, last.y) < need(last, n)) {
-        if (rank(n) > rank(last)) {
-          hidden.add(last);
-          last = n;
-        } else {
-          hidden.add(n);
-        }
-      } else {
-        last = n;
-      }
-    }
+export function crowdedLabels<T>(tree: PointNode<T>, need: Need<T>, labelled: Test<T>, weight: Score<T>, keep: Test<T> = never) {
+  const hidden = new Set<PointNode<T>>();
+  const rank = (n: PointNode<T>) => (keep(n) ? Infinity : weight(n));
+  for (const ring of labelRings(tree, labelled)) {
+    const last = hideOnRing(ring, need, rank, hidden);
     // The ring closes: the last shown label may collide with the first one.
     const first = ring.find((n) => !hidden.has(n));
-    if (last && first && last !== first) {
-      const gap = (first.x + 2 * Math.PI - last.x) * Math.min(first.y, last.y);
-      if (gap < need(last, first)) hidden.add(rank(first) > rank(last) ? last : first);
+    if (last && first && last !== first && arcGap(last, first, true) < need(last, first)) {
+      hidden.add(rank(first) > rank(last) ? last : first);
     }
   }
   return hidden;
 }
 
-/** Puts a node's label beside it, outward for leaves and stubs, inward otherwise; upright in radial mode. */
-function placeLabel(text: d3.Selection<SVGTextElement, Node, null, undefined>, n: Node, layout: Layout): void {
-  const r = radius(n.data) + (isStub(n.data) ? 3 : 4);
-  const outward = isCollapsed(n);
-  if (layout === "h") {
-    // Outward labels sit right of the node; letters of open nodes sit above-left,
-    // clear of the link coming in from the left.
-    text
-      .attr("transform", null)
-      .attr("x", outward ? r : -(r - 2))
-      .attr("y", outward ? 0 : -(r - 1))
-      .attr("dy", outward ? "0.32em" : "0")
-      .attr("text-anchor", outward ? "start" : "end");
-    return;
+/** Walks a ring in order, hiding the lower-ranked of two colliding labels. Returns the last label shown. */
+function hideOnRing<T>(ring: PointNode<T>[], need: Need<T>, rank: Score<T>, hidden: Set<PointNode<T>>) {
+  let last: PointNode<T> | null = null;
+  for (const n of ring) {
+    if (!last || arcGap(last, n, false) >= need(last, n)) {
+      last = n;
+      continue;
+    }
+    const loser: PointNode<T> = rank(n) > rank(last) ? last : n;
+    hidden.add(loser);
+    if (loser === last) last = n;
   }
+  return last;
+}
+
+/** The labelled nodes of each ring (depth), each ring sorted by angle. */
+function labelRings<T>(tree: PointNode<T>, labelled: Test<T>): PointNode<T>[][] {
+  const rings = d3.group(tree.descendants().filter(labelled), (n) => n.depth);
+  return [...rings.values()].map((ring) => ring.sort((a, b) => a.x - b.x));
+}
+
+/** Arc length from `a` to the next label `b` on its ring; `wraps` for the pair across angle 0. */
+function arcGap<T>(a: PointNode<T>, b: PointNode<T>, wraps: boolean): number {
+  return (b.x - a.x + (wraps ? 2 * Math.PI : 0)) * Math.min(a.y, b.y);
+}
+
+type LabelText = d3.Selection<SVGTextElement, Node, null, undefined>;
+
+/** Where a label sits relative to its node, before choosing a side. */
+interface Spot {
+  /** Distance from the node along the label's direction. */
+  dist: number;
+  y: number;
+  dy: string;
+}
+
+/** Puts a node's label beside it, outward for leaves and stubs, inward otherwise; upright in radial mode. */
+function placeLabel(text: LabelText, n: Node, layout: Layout): void {
+  const outward = isCollapsed(n);
+  const s = spot(radius(n.data) + (isStub(n.data) ? 3 : 4), outward);
+  // Horizontal: outward labels sit right of the node; letters of open nodes sit above-left,
+  // clear of the link coming in from the left.
+  if (layout === "h") return setSpot(text, s, outward ? 1 : -1, null);
+  // Radial: rotated along the node's angle and flipped on the left half, so labels stay upright.
   const angle = (n.x * 180) / Math.PI - 90;
   const left = n.x > Math.PI;
-  const sign = outward !== left ? 1 : -1;
-  // As in the horizontal layout, labels of open nodes sit beside the incoming link, not on it.
+  setSpot(text, s, outward !== left ? 1 : -1, `rotate(${round(left ? angle + 180 : angle)})`);
+}
+
+/** Outward labels are centered on the node's line; letters of open nodes sit beside the incoming link, not on it. */
+function spot(r: number, outward: boolean): Spot {
+  return outward ? { dist: r, y: 0, dy: "0.32em" } : { dist: r - 2, y: -(r - 1), dy: "0" };
+}
+
+/** `side` 1 puts the label after the node (reading direction), -1 before it. */
+function setSpot(text: LabelText, s: Spot, side: number, transform: string | null): void {
   text
-    .attr("transform", `rotate(${round(left ? angle + 180 : angle)})`)
-    .attr("y", outward ? 0 : -(r - 1))
-    .attr("x", sign * (outward ? r : r - 2))
-    .attr("dy", outward ? "0.32em" : "0")
-    .attr("text-anchor", sign > 0 ? "start" : "end");
+    .attr("transform", transform)
+    .attr("x", side * s.dist)
+    .attr("y", s.y)
+    .attr("dy", s.dy)
+    .attr("text-anchor", side > 0 ? "start" : "end");
 }
 
 /** A plain-text account of a view: the path, the strongest continuations and the neighboring branches. */
 export function describeView(view: TrieView, limit = 8): string[] {
+  const path = targetPath(view);
+  const target = path[path.length - 1] ?? view.root;
+  const lines: string[] = [];
+  if (!view.found) lines.push(`“${view.query}” is not in the trie; showing the longest matching prefix “${view.target_prefix}”.`);
+  if (path.length) lines.push(`Path from the root: ${path.map((p) => p.prefix + (p.word ? " (word)" : "")).join(" → ")}.`);
+  const counts = `(${plural(target.subtree_count, "occurrence")})`;
+  const words = plural(target.subtree_words, "word");
+  lines.push(target.prefix ? `${words} start with “${target.prefix}” ${counts}.` : `${words} in all ${counts}.`);
+  return [...lines, ...continuations(target, limit), ...neighborBranches(view.root, limit)];
+}
+
+/** The nodes from the root (excluded) to the target, following the path roles. */
+function targetPath(view: TrieView): TrieNode[] {
   const path: TrieNode[] = [];
   let n: TrieNode | undefined = view.root;
   while (n) {
@@ -522,16 +539,11 @@ export function describeView(view: TrieView, limit = 8): string[] {
     if (n.id === view.target) break;
     n = n.children.find((c) => c.role === "path" || c.role === "target");
   }
-  const target = path[path.length - 1] ?? view.root;
-  const lines: string[] = [];
-  if (!view.found) lines.push(`“${view.query}” is not in the trie; showing the longest matching prefix “${view.target_prefix}”.`);
-  if (path.length) lines.push(`Path from the root: ${path.map((p) => p.prefix + (p.word ? " (word)" : "")).join(" → ")}.`);
-  const words = target.subtree_words;
-  lines.push(
-    target.prefix
-      ? `${plural(words, "word")} start with “${target.prefix}” (${plural(target.subtree_count, "occurrence")}).`
-      : `${plural(words, "word")} in all (${plural(target.subtree_count, "occurrence")}).`,
-  );
+  return path;
+}
+
+/** The most frequent words shown under the target. */
+function continuations(target: TrieNode, limit: number): string[] {
   const desc: TrieNode[] = [];
   const walk = (x: TrieNode) => {
     for (const c of x.children) {
@@ -541,8 +553,12 @@ export function describeView(view: TrieView, limit = 8): string[] {
   };
   walk(target);
   desc.sort((a, b) => b.count - a.count);
-  if (desc.length)
-    lines.push(`Most frequent continuations: ${desc.slice(0, limit).map((d) => `${d.prefix} (${fmt(d.count)})`).join(", ")}.`);
+  const list = desc.slice(0, limit).map((d) => `${d.prefix} (${fmt(d.count)})`);
+  return list.length ? [`Most frequent continuations: ${list.join(", ")}.`] : [];
+}
+
+/** Sibling branches along the path: nearest (deepest) first, then the strongest. */
+function neighborBranches(root: TrieNode, limit: number): string[] {
   const neighbors: TrieNode[] = [];
   const collect = (x: TrieNode) => {
     for (const c of x.children) {
@@ -550,12 +566,10 @@ export function describeView(view: TrieView, limit = 8): string[] {
       else if (c.role === "path" || c.role === "target") collect(c);
     }
   };
-  collect(view.root);
-  // Nearest branches (deepest) first, then the strongest.
+  collect(root);
   neighbors.sort((a, b) => b.depth - a.depth || b.subtree_count - a.subtree_count);
-  if (neighbors.length)
-    lines.push(`Neighboring branches: ${neighbors.slice(0, limit).map((d) => `${d.prefix}… (${fmt(d.subtree_count)})`).join(", ")}.`);
-  return lines;
+  const list = neighbors.slice(0, limit).map((d) => `${d.prefix}… (${fmt(d.subtree_count)})`);
+  return list.length ? [`Neighboring branches: ${list.join(", ")}.`] : [];
 }
 
 /** Merges an `expand` result into the view, recomputing the remaining "+N more". */
