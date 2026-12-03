@@ -2,7 +2,7 @@
 // headline numbers appear.
 
 import { esc, fmt, fmt1, fmt2, plural } from "./format";
-import type { Stats, Summary } from "./types";
+import type { NotFound, Stats, Summary } from "./types";
 
 /** A word rendered as a button that searches it (handled by the page's click delegation). */
 export function wordButton(w: string): string {
@@ -26,6 +26,20 @@ export function statsLine(s: Stats, nWorks: number): string {
   else parts.push(`in ${s.works_containing} of ${nWorks} works`);
   if (s.hapax) parts.push("occurs once");
   return parts.join(" · ");
+}
+
+/**
+ * The line for a search that found nothing: a note when the word only occurs in stage text,
+ * "did you mean" links, and the longest matching prefix the trie shows instead.
+ */
+export function notFoundLine(s: NotFound, stage: boolean, targetPrefix: string): string {
+  const mode = stage ? "all text" : "spoken text";
+  const stageOnly = s.stage_only
+    ? `; it only occurs in speaker names or stage directions — <button type="button" class="link-button" data-stage="1">include stage text</button>`
+    : "";
+  const suggest = s.suggestions.length ? ` Did you mean ${s.suggestions.map(wordButton).join(", ")}?` : "";
+  const prefix = targetPrefix ? ` The trie shows the longest matching prefix, <b>“${esc(targetPrefix)}”</b>.` : "";
+  return `<b>“${esc(s.query)}”</b> is not in the corpus (${mode})${stageOnly}.${suggest}${prefix}`;
 }
 
 /** The line shown when nothing is searched: corpus totals. */

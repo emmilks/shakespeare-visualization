@@ -2,8 +2,8 @@ import "./style.css";
 import { Api } from "./api";
 import { readState, writeState, type AppState, type Layout } from "./state";
 import { Dashboard } from "./dashboard";
-import { esc, fmt } from "./format";
-import { corpusLine, statsLine, wordButton } from "./summary-line";
+import { fmt } from "./format";
+import { corpusLine, notFoundLine, statsLine } from "./summary-line";
 import { describeView, mergeExpansion, TrieChart } from "./trie-chart";
 import type { NotFound, Stats, Summary, TrieNode, TrieView } from "./types";
 
@@ -83,22 +83,11 @@ async function expand(node: TrieNode): Promise<void> {
   describeTrie(view);
 }
 
+/** Corpus totals for no search, "not found" with suggestions, or the search's headline numbers. */
 function renderInfo(v: TrieView, s: Stats | NotFound | null): void {
-  const mode = state.stage ? "all text" : "spoken text";
-  if (!s) {
-    info.innerHTML = corpusLine(summary, state.stage);
-    return;
-  }
-  if (!s.found) {
-    let html = `<b>“${esc(s.query)}”</b> is not in the corpus (${mode})`;
-    if (s.stage_only) html += `; it only occurs in speaker names or stage directions — <button type="button" class="link-button" data-stage="1">include stage text</button>`;
-    html += ".";
-    if (s.suggestions.length) html += ` Did you mean ${s.suggestions.map(wordButton).join(", ")}?`;
-    if (v.target_prefix) html += ` The trie shows the longest matching prefix, <b>“${esc(v.target_prefix)}”</b>.`;
-    info.innerHTML = html;
-    return;
-  }
-  info.innerHTML = statsLine(s, summary?.works.length ?? s.by_work.length);
+  if (!s) info.innerHTML = corpusLine(summary, state.stage);
+  else if (!s.found) info.innerHTML = notFoundLine(s, state.stage, v.target_prefix);
+  else info.innerHTML = statsLine(s, summary?.works.length ?? s.by_work.length);
 }
 
 // --- Controls ---------------------------------------------------------------
