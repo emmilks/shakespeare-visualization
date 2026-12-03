@@ -17,7 +17,10 @@ export function topPercent(p: number): string {
 /** `love · 2,039 occurrences · rank 65 (top 0.23%) · in 38 of 38 works`, or the prefix version. */
 export function statsLine(s: Stats, nWorks: number): string {
   if (!s.is_word) {
-    const top = s.words.slice(0, 3).map(([w]) => wordButton(w)).join(", ");
+    const top = s.words
+      .slice(0, 3)
+      .map(([w]) => wordButton(w))
+      .join(", ");
     return `<b>${esc(s.query)}…</b> · ${plural(s.distinct_words, "word")} · ${plural(s.frequency, "occurrence")}${top ? ` · most often ${top}` : ""}`;
   }
   const parts = [`<b>${esc(s.query)}</b>`, plural(s.frequency, "occurrence")];

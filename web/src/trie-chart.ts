@@ -239,15 +239,13 @@ export class TrieChart {
     this.zoom = d3
       .zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.08, 4])
-      .on("zoom", (ev: d3.D3ZoomEvent<SVGSVGElement, unknown>) => this.zoomG.attr("transform", ev.transform.toString()));
+      .on("zoom", (ev: d3.D3ZoomEvent<SVGSVGElement, unknown>) =>
+        this.zoomG.attr("transform", ev.transform.toString()),
+      );
     this.svg.call(this.zoom).on("dblclick.zoom", null);
 
     // Measure label line boxes with a hidden text in the same SVG (same font), once per size.
-    const probe = this.svg
-      .append("text")
-      .attr("visibility", "hidden")
-      .attr("aria-hidden", "true")
-      .text("Mg+");
+    const probe = this.svg.append("text").attr("visibility", "hidden").attr("aria-hidden", "true").text("Mg+");
     const measured = new Map<number, number>();
     lineBox = (size) => {
       let h = measured.get(size);
@@ -290,9 +288,7 @@ export class TrieChart {
 
   private drawLinks(links: Link[], pos: Map<string, XY>, t: Transition): void {
     const layout = this.layout;
-    const linkSel = this.linkG
-      .selectAll<SVGPathElement, Link>("path")
-      .data(links, (l) => keyOf(l.target.data));
+    const linkSel = this.linkG.selectAll<SVGPathElement, Link>("path").data(links, (l) => keyOf(l.target.data));
     linkSel
       .exit<Link>()
       .transition(t)
@@ -313,9 +309,7 @@ export class TrieChart {
   }
 
   private drawNodes(nodes: Node[], pos: Map<string, XY>, t: Transition, hidden: Set<Node>): void {
-    const nodeSel = this.nodeG
-      .selectAll<SVGGElement, Node>("g.node")
-      .data(nodes, (n) => keyOf(n.data));
+    const nodeSel = this.nodeG.selectAll<SVGGElement, Node>("g.node").data(nodes, (n) => keyOf(n.data));
     nodeSel
       .exit<Node>()
       .transition(t)
@@ -366,9 +360,7 @@ export class TrieChart {
     const w = this.el.clientWidth || 800;
     const h = this.el.clientHeight || 600;
     const s = Math.max(0.15, Math.min(1.6, w / (x1 - x0 + 2 * pad), h / (y1 - y0 + 2 * pad)));
-    const tr = d3.zoomIdentity
-      .translate(w / 2 - (s * (x0 + x1)) / 2, h / 2 - (s * (y0 + y1)) / 2)
-      .scale(s);
+    const tr = d3.zoomIdentity.translate(w / 2 - (s * (x0 + x1)) / 2, h / 2 - (s * (y0 + y1)) / 2).scale(s);
     this.svg
       .transition()
       .duration(DURATION)
@@ -412,6 +404,8 @@ function isLeaf<T>(n: PointNode<T>): boolean {
 }
 const never = () => false;
 
+// crap4ts can only score a function whose signature is on one line.
+// prettier-ignore
 /**
  * How much to scale the radial layout's radii so that labels on the same ring are at
  * least `need(a, b)` px apart along the arc (by default LEAF_GAP), capped at MAX_SPREAD.
@@ -433,8 +427,10 @@ export function radialSpread<T>(tree: PointNode<T>, need: Need<T> = () => LEAF_G
     });
   }
   return worst > 1 ? Math.min(MAX_SPREAD, worst) : 1;
-}
+};
 
+// crap4ts can only score a function whose signature is on one line.
+// prettier-ignore
 /**
  * Labels to hide where neighbors on the same ring are still closer than `need(a, b)`
  * after spreading (the densest views, e.g. one-letter searches): walking each ring in
@@ -453,7 +449,7 @@ export function crowdedLabels<T>(tree: PointNode<T>, need: Need<T>, labelled: Te
     }
   }
   return hidden;
-}
+};
 
 /** Walks a ring in order, hiding the lower-ranked of two colliding labels. Returns the last label shown. */
 function hideOnRing<T>(ring: PointNode<T>[], need: Need<T>, rank: Score<T>, hidden: Set<PointNode<T>>) {
@@ -524,8 +520,10 @@ export function describeView(view: TrieView, limit = 8): string[] {
   const path = targetPath(view);
   const target = path[path.length - 1] ?? view.root;
   const lines: string[] = [];
-  if (!view.found) lines.push(`“${view.query}” is not in the trie; showing the longest matching prefix “${view.target_prefix}”.`);
-  if (path.length) lines.push(`Path from the root: ${path.map((p) => p.prefix + (p.word ? " (word)" : "")).join(" → ")}.`);
+  if (!view.found)
+    lines.push(`“${view.query}” is not in the trie; showing the longest matching prefix “${view.target_prefix}”.`);
+  if (path.length)
+    lines.push(`Path from the root: ${path.map((p) => p.prefix + (p.word ? " (word)" : "")).join(" → ")}.`);
   const counts = `(${plural(target.subtree_count, "occurrence")})`;
   const words = plural(target.subtree_words, "word");
   lines.push(target.prefix ? `${words} start with “${target.prefix}” ${counts}.` : `${words} in all ${counts}.`);

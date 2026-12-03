@@ -155,7 +155,10 @@ export class Dashboard {
 
   /** "Hamlet 3.1", "Sonnets 18". */
   private where(e: KwicEntry): string {
-    return place({ ...e.location, speaker: null }, this.summary?.works[e.location.work]).replace(/ \(line [\d,]+\)$/, "");
+    return place({ ...e.location, speaker: null }, this.summary?.works[e.location.work]).replace(
+      / \(line [\d,]+\)$/,
+      "",
+    );
   }
 
   private line(e: KwicEntry): string {
@@ -208,7 +211,8 @@ export class Dashboard {
 
   private drawMore(): void {
     const body = this.el.querySelector<HTMLElement>("#more[open] .more-body");
-    if (body && this.more && this.stats && this.summary) this.more.renderMore(body, this.stats, this.summary, this.stage);
+    if (body && this.more && this.stats && this.summary)
+      this.more.renderMore(body, this.stats, this.summary, this.stage);
   }
 
   // --- Events -----------------------------------------------------------------------
@@ -235,7 +239,9 @@ export class Dashboard {
   private toggleAllLines(): void {
     this.allLines = !this.allLines;
     this.kwicOffset = 0;
-    void this.loadLines().then(() => this.el.querySelector<HTMLElement>("#p-lines h2")?.scrollIntoView({ block: "nearest" }));
+    void this.loadLines().then(() =>
+      this.el.querySelector<HTMLElement>("#p-lines h2")?.scrollIntoView({ block: "nearest" }),
+    );
   }
 
   /** `direction` 1 for the next page, -1 for the previous one. */

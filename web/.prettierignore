@@ -1,0 +1,11 @@
+# Generated or build output (see the root .gitignore); Prettier only reads web/.gitignore.
+coverage/
+dist/
+playwright-report/
+test-results/
+src/wasm/
+public/corpus.bin
+package-lock.json
+# html-validate (lint:html) checks index.html; Prettier would rewrite it against its rules
+# (lowercase doctype, self-closing <meta />).
+index.html

@@ -47,7 +47,12 @@ export function renderMore(el: HTMLElement, s: Stats, summary: Summary, stage: b
       `Where ${name} falls between the first and last line of each play`,
       `<div class="plot"></div><details class="table-view"><summary>Show as table</summary>${table(["Part of the play", "Occurrences"], positionRows)}</details>`,
     ),
-    panel("time", "Over time", "Rate per 10,000 words in each work, by approximate year of composition", `<div class="plot"></div>`),
+    panel(
+      "time",
+      "Over time",
+      "Rate per 10,000 words in each work, by approximate year of composition",
+      `<div class="plot"></div>`,
+    ),
     panel(
       "zipf",
       "Rank and frequency",
@@ -74,7 +79,15 @@ function positionChart(s: Stats, width: number) {
     x: { label: "position in play (%) →", domain: [0, 100], ticks: [0, 25, 50, 75, 100] },
     y: { label: "occurrences", grid: true, nice: true },
     marks: [
-      Plot.rectY(data, { x1: "x1", x2: "x2", y: "count", fill: "var(--series-1)", insetLeft: 1, insetRight: 1, ry2: 4 }),
+      Plot.rectY(data, {
+        x1: "x1",
+        x2: "x2",
+        y: "count",
+        fill: "var(--series-1)",
+        insetLeft: 1,
+        insetRight: 1,
+        ry2: 4,
+      }),
       Plot.ruleY([0], { stroke: "var(--axis)" }),
       Plot.tip(
         data,
@@ -104,7 +117,14 @@ function timeChart(s: Stats, summary: Summary, width: number) {
     y: { label: "per 10,000 words", grid: true, nice: true },
     marks: [
       Plot.ruleY([0], { stroke: "var(--axis)" }),
-      Plot.dot(data, { x: "year", y: "per_10k", r: 4, fill: "var(--series-1)", stroke: "var(--surface)", strokeWidth: 1.5 }),
+      Plot.dot(data, {
+        x: "year",
+        y: "per_10k",
+        r: 4,
+        fill: "var(--series-1)",
+        stroke: "var(--surface)",
+        strokeWidth: 1.5,
+      }),
       Plot.tip(
         data,
         Plot.pointer({
@@ -130,7 +150,14 @@ function zipfChart(s: Stats, summary: Summary, stage: boolean, width: number) {
     y: { type: "log", label: "↑ occurrences", grid: true },
     marks: [
       Plot.line(curve, { x: "rank", y: "count", stroke: "var(--series-1)", strokeWidth: 2 }),
-      Plot.dot(mark, { x: "rank", y: "count", r: 5, fill: "var(--series-2)", stroke: "var(--surface)", strokeWidth: 2 }),
+      Plot.dot(mark, {
+        x: "rank",
+        y: "count",
+        r: 5,
+        fill: "var(--series-2)",
+        stroke: "var(--surface)",
+        strokeWidth: 2,
+      }),
       Plot.text(mark, {
         x: "rank",
         y: "count",
@@ -140,7 +167,10 @@ function zipfChart(s: Stats, summary: Summary, stage: boolean, width: number) {
         fill: "var(--fg)",
         fontWeight: 600,
       }),
-      Plot.tip(curve, Plot.pointerX({ x: "rank", y: "count", format: { x: (v: number) => fmt(v), y: (v: number) => fmt(v) } })),
+      Plot.tip(
+        curve,
+        Plot.pointerX({ x: "rank", y: "count", format: { x: (v: number) => fmt(v), y: (v: number) => fmt(v) } }),
+      ),
     ],
   });
 }

@@ -49,7 +49,9 @@ const dashboard = new Dashboard($("#dash"), api, {
 
 /** Keeps the text version of the trie (also the SVG's description) in step with the drawing. */
 function describeTrie(v: TrieView): void {
-  trieText.replaceChildren(...describeView(v).map((line) => Object.assign(document.createElement("p"), { textContent: line })));
+  trieText.replaceChildren(
+    ...describeView(v).map((line) => Object.assign(document.createElement("p"), { textContent: line })),
+  );
 }
 
 function syncControls(): void {
