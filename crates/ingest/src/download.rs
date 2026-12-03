@@ -26,81 +26,165 @@ const USER_AGENT: &str = "shakespeare-visualization/0.1 (personal project; one-t
 /// Smallest plausible size of the complete works; anything smaller is an error page.
 const MIN_BYTES: u64 = 1_000_000;
 
+/// The source to fetch by hand when every download fails.
+const MANUAL_URL: &str = URLS[URLS.len() - 1];
+
 fn host(url: &str) -> &str {
     url.split("://").nth(1).unwrap_or(url).split('/').next().unwrap_or(url)
 }
 
+/// Fetches a URL into a file. The outer error means the fetcher could not run at all;
+/// the inner one that this source failed.
+type Fetch<'a> = dyn FnMut(&str, &Path) -> std::io::Result<Result<(), String>> + 'a;
+
+/// Downloads the text to `path` unless it is already there (or `refresh` is set).
 pub fn ensure(path: &Path, refresh: bool) -> Result<(), String> {
     if path.exists() && !refresh {
         return Ok(());
     }
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
-    }
-    let tmp = path.with_extension("txt.part");
+    download(path, URLS, &mut curl)
+}
+
+/// Runs curl with hard time limits (see the module docs).
+fn curl(url: &str, out: &Path) -> std::io::Result<Result<(), String>> {
+    let status = Command::new("curl")
+        .args(["--location", "--fail", "--silent", "--show-error"])
+        // Give up quickly on unreachable hosts and stalled transfers.
+        .args(["--connect-timeout", "15", "--max-time", "300"])
+        .args(["--speed-limit", "1000", "--speed-time", "30"])
+        .args(["--user-agent", USER_AGENT, "--output"])
+        .arg(out)
+        .arg(url)
+        .status()?;
+    Ok(status.success().then_some(()).ok_or(format!("curl failed ({status})")))
+}
+
+/// Tries each source in turn until one gives a plausible file; once a host fails, its
+/// other URLs are skipped.
+fn download(path: &Path, urls: &[&'static str], fetch: &mut Fetch) -> Result<(), String> {
+    let tmp = temp_path(path)?;
     let mut failed_hosts: Vec<&str> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
-
-    for &url in URLS {
+    for &url in urls {
         let h = host(url);
         if failed_hosts.contains(&h) {
             println!("Skipping {url} ({h} already failed)");
-            continue;
+        } else if attempt(url, path, &tmp, fetch, &mut errors)? {
+            return Ok(());
+        } else {
+            failed_hosts.push(h);
         }
-        println!("Downloading {url} ...");
-        let _ = std::io::stdout().flush();
-        let _ = fs::remove_file(&tmp);
+    }
+    let _ = fs::remove_file(&tmp);
+    Err(format!(
+        "all download sources failed:\n  {}\nDownload {MANUAL_URL} by hand and save it as {}",
+        errors.join("\n  "),
+        path.display()
+    ))
+}
 
-        let status = Command::new("curl")
-            .args(["--location", "--fail", "--silent", "--show-error"])
-            // Give up quickly on unreachable hosts and stalled transfers.
-            .args(["--connect-timeout", "15", "--max-time", "300"])
-            .args(["--speed-limit", "1000", "--speed-time", "30"])
-            .args(["--user-agent", USER_AGENT, "--output"])
-            .arg(&tmp)
-            .arg(url)
-            .status();
+/// Where downloads are written until complete, next to `path` (its folder is created).
+fn temp_path(path: &Path) -> Result<std::path::PathBuf, String> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+    }
+    Ok(path.with_extension("txt.part"))
+}
 
-        let outcome = match status {
-            Err(e) => {
-                let _ = fs::remove_file(&tmp);
-                return Err(format!(
-                    "could not run curl: {e}\nDownload {} by hand and save it as {}",
-                    URLS.last().unwrap(),
-                    path.display()
-                ));
-            }
-            Ok(s) if !s.success() => Err(format!("curl failed ({s})")),
-            Ok(_) => {
-                let size = fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
-                if size < MIN_BYTES {
-                    Err(format!("got only {size} bytes, probably an error page"))
-                } else {
-                    Ok(size)
-                }
-            }
-        };
+/// Fetches `url` into `tmp` and, if it looks complete, moves it to `path` and notes the
+/// source next to it (`true`). A failed source is noted in `errors` (`false`); an error
+/// stops everything.
+fn attempt(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch, errors: &mut Vec<String>) -> Result<bool, String> {
+    let mut fail = |why: String| {
+        println!("  {why}; trying the next source");
+        errors.push(format!("{url}: {why}"));
+        Ok(false)
+    };
+    println!("Downloading {url} ...");
+    let _ = std::io::stdout().flush();
+    let _ = fs::remove_file(tmp);
+    let fetched = fetch(url, tmp).map_err(|e| {
+        let _ = fs::remove_file(tmp);
+        format!("could not run curl: {e}\nDownload {MANUAL_URL} by hand and save it as {}", path.display())
+    })?;
+    if let Err(why) = fetched {
+        return fail(why);
+    }
+    let size = fs::metadata(tmp).map(|m| m.len()).unwrap_or(0);
+    if size < MIN_BYTES {
+        return fail(format!("got only {size} bytes, probably an error page"));
+    }
+    fs::rename(tmp, path).map_err(|e| format!("saving {}: {e}", path.display()))?;
+    let _ = fs::write(path.with_extension("source.txt"), format!("{url}\n"));
+    println!("Saved {} ({:.1} MB) from {url}", path.display(), size as f64 / 1e6);
+    Ok(true)
+}
 
-        match outcome {
-            Ok(size) => {
-                fs::rename(&tmp, path).map_err(|e| format!("saving {}: {e}", path.display()))?;
-                let _ = fs::write(path.with_extension("source.txt"), format!("{url}\n"));
-                println!("Saved {} ({:.1} MB) from {url}", path.display(), size as f64 / 1e6);
-                return Ok(());
-            }
-            Err(why) => {
-                println!("  {why}; trying the next source");
-                errors.push(format!("{url}: {why}"));
-                failed_hosts.push(h);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::temp_dir;
+
+    const URLS: &[&str] = &["https://a.test/1", "https://a.test/2", "https://b.test/3"];
+
+    /// A fetcher that answers from a list of outcomes (`Some(bytes)` writes a file of that
+    /// size, `None` fails like curl) and records the URLs it was asked for.
+    fn fake(outcomes: Vec<Option<usize>>, asked: &mut Vec<String>) -> impl FnMut(&str, &Path) -> std::io::Result<Result<(), String>> + '_ {
+        let mut outcomes = outcomes.into_iter();
+        move |url, out| {
+            asked.push(url.to_string());
+            match outcomes.next().flatten() {
+                Some(size) => fs::write(out, vec![b'x'; size]).map(Ok),
+                None => Ok(Err("curl failed (exit code: 22)".into())),
             }
         }
     }
 
-    let _ = fs::remove_file(&tmp);
-    Err(format!(
-        "all download sources failed:\n  {}\nDownload {} by hand and save it as {}",
-        errors.join("\n  "),
-        URLS.last().unwrap(),
-        path.display()
-    ))
+    #[test]
+    fn a_failed_host_is_skipped_and_the_next_source_saved() {
+        let dir = temp_dir("download");
+        let path = dir.join("pg100.txt");
+        let mut asked = Vec::new();
+        download(&path, URLS, &mut fake(vec![None, Some(MIN_BYTES as usize)], &mut asked)).expect("saved");
+        assert_eq!(asked, ["https://a.test/1", "https://b.test/3"], "a.test/2 is skipped");
+        assert_eq!(fs::metadata(&path).unwrap().len(), MIN_BYTES);
+        assert_eq!(fs::read_to_string(dir.join("pg100.source.txt")).unwrap(), "https://b.test/3\n");
+        assert!(!dir.join("pg100.txt.part").exists());
+        // Already there: nothing to do.
+        ensure(&path, false).expect("present");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn small_files_are_error_pages_and_all_failures_are_reported() {
+        let dir = temp_dir("download-fail");
+        let path = dir.join("pg100.txt");
+        let mut asked = Vec::new();
+        let err = download(&path, URLS, &mut fake(vec![Some(10), Some(10)], &mut asked)).unwrap_err();
+        assert!(err.starts_with("all download sources failed:\n  https://a.test/1: got only 10 bytes"), "{err}");
+        assert!(err.contains("https://b.test/3: got only 10 bytes"));
+        assert!(!path.exists() && !dir.join("pg100.txt.part").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fetcher_that_cannot_run_stops_at_once() {
+        let dir = temp_dir("download-nocurl");
+        let path = dir.join("pg100.txt");
+        let mut calls = 0;
+        let mut broken = |_: &str, _: &Path| -> std::io::Result<Result<(), String>> {
+            calls += 1;
+            Err(std::io::Error::new(std::io::ErrorKind::NotFound, "no curl"))
+        };
+        let err = download(&path, URLS, &mut broken).unwrap_err();
+        assert!(err.starts_with("could not run curl: no curl\nDownload "), "{err}");
+        assert_eq!(calls, 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hosts() {
+        assert_eq!(host("https://www.gutenberg.org/cache/epub/100/pg100.txt"), "www.gutenberg.org");
+        assert_eq!(host("plain"), "plain");
+    }
 }
