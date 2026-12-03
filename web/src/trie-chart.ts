@@ -270,7 +270,8 @@ export class TrieChart {
     const nodes: Node[] = [];
     tree.eachBefore((n) => void nodes.push(n));
     const pos = new Map<string, XY>(nodes.map((n) => [keyOf(n.data), cart(n.x, n.y, layout)]));
-    const t = this.svg.transition().duration(DURATION) as unknown as Transition;
+    // The links and nodes inherit this transition's timing, so they move together.
+    const t: Transition = d3.transition().duration(DURATION);
 
     this.svg.attr("aria-label", `Trie of words around “${view.target_prefix}”: ${view.node_count} nodes`);
     this.drawLinks(tree.links(), pos, t);
@@ -358,8 +359,9 @@ export class TrieChart {
     const pts = this.nodes.filter((n) => !isStub(n.data) && n.data.focus >= minFocus);
     if (!pts.length) return;
     const xy = pts.map((n) => cart(n.x, n.y, this.layout));
-    const [x0, x1] = d3.extent(xy, (p) => p[0]) as [number, number];
-    const [y0, y1] = d3.extent(xy, (p) => p[1]) as [number, number];
+    // `pts` isn't empty, so the extents are defined; the defaults only satisfy the types.
+    const [x0 = 0, x1 = 0] = d3.extent(xy, (p) => p[0]);
+    const [y0 = 0, y1 = 0] = d3.extent(xy, (p) => p[1]);
     const pad = 70; // room for labels
     const w = this.el.clientWidth || 800;
     const h = this.el.clientHeight || 600;

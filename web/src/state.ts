@@ -12,12 +12,17 @@ export interface AppState {
 
 export const DEFAULT_WORD = "love";
 
+/** "r" is the radial layout; anything else is horizontal. */
+export function parseLayout(v: string | null): Layout {
+  return v === "r" ? "r" : "h";
+}
+
 export function readState(): AppState {
   const p = new URLSearchParams(location.search);
   return {
     w: p.get("w") ?? DEFAULT_WORD,
     stage: p.get("stage") === "1",
-    layout: p.get("layout") === "r" ? "r" : "h",
+    layout: parseLayout(p.get("layout")),
   };
 }
 

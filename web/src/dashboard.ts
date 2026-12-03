@@ -105,14 +105,14 @@ export class Dashboard {
       panel("works", "Where it’s used", "Occurrences per 10,000 words, highest first", this.works(s)),
       moreArea(open),
     ].join("");
-    this.el.querySelector<HTMLDetailsElement>("#more")?.addEventListener("toggle", (ev) => this.onToggleMore(ev));
+    const more = this.el.querySelector<HTMLDetailsElement>("#more");
+    more?.addEventListener("toggle", () => this.onToggleMore(more.open));
     this.width = this.el.clientWidth;
     void this.loadLines();
     if (open) void this.loadMore();
   }
 
-  private onToggleMore(ev: Event): void {
-    const isOpen = (ev.target as HTMLDetailsElement).open;
+  private onToggleMore(isOpen: boolean): void {
     writeMoreOpen(isOpen);
     if (isOpen) void this.loadMore();
   }
@@ -214,7 +214,8 @@ export class Dashboard {
   // --- Events -----------------------------------------------------------------------
 
   private onClick(ev: MouseEvent): void {
-    const t = ev.target as HTMLElement;
+    const t = ev.target;
+    if (!(t instanceof Element)) return;
     const word = t.closest<HTMLElement>("[data-word]")?.dataset.word;
     if (word !== undefined) return this.events.search(word);
     const s = this.stats;

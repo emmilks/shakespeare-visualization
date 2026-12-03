@@ -1,6 +1,6 @@
 import "./style.css";
 import { Api } from "./api";
-import { readState, writeState, type AppState, type Layout } from "./state";
+import { parseLayout, readState, writeState, type AppState } from "./state";
 import { Dashboard } from "./dashboard";
 import { fmt } from "./format";
 import { corpusLine, notFoundLine, statsLine } from "./summary-line";
@@ -8,8 +8,13 @@ import { describeView, mergeExpansion, TrieChart } from "./trie-chart";
 import type { NotFound, Stats, Summary, TrieNode, TrieView } from "./types";
 
 const api = new Api();
-// Kept on window for trying queries from the console, e.g. `await api.stats("love")`.
-(window as unknown as { api: Api }).api = api;
+declare global {
+  interface Window {
+    /** Kept on window for trying queries from the console, e.g. `await api.stats("love")`. */
+    api: Api;
+  }
+}
+window.api = api;
 
 /** The page element matching `sel`; index.html always has it. */
 function $<T extends HTMLElement>(sel: string): T {
@@ -124,7 +129,7 @@ stageBox.addEventListener("change", () => {
 for (const r of layoutRadios) {
   r.addEventListener("change", () => {
     if (!r.checked) return;
-    state = { ...state, layout: r.value as Layout };
+    state = { ...state, layout: parseLayout(r.value) };
     syncControls();
     if (view) chart.render(view, state.layout, true);
     writeState(state, true);
@@ -134,7 +139,7 @@ for (const r of layoutRadios) {
 $("#fit").addEventListener("click", () => chart.fit(0));
 
 info.addEventListener("click", (ev) => {
-  const b = (ev.target as HTMLElement).closest<HTMLButtonElement>("button");
+  const b = ev.target instanceof Element ? ev.target.closest<HTMLButtonElement>("button") : null;
   if (!b) return;
   if (b.dataset.word) search(b.dataset.word, true);
   if (b.dataset.stage) {
@@ -169,6 +174,7 @@ api.ready
     console.info("corpus loaded", { totalMs: Math.round(performance.now() - t0), ...load });
     await update(false);
   })
-  .catch((e: Error) => {
-    info.textContent = `Failed to load the corpus: ${e.message}. Run "npm run build:data" in web/ first.`;
+  .catch((e: unknown) => {
+    const message = e instanceof Error ? e.message : String(e);
+    info.textContent = `Failed to load the corpus: ${message}. Run "npm run build:data" in web/ first.`;
   });
