@@ -309,15 +309,10 @@ fn strip_boilerplate<'a>(raw: &'a str, edition: Edition, warnings: &mut Vec<Stri
 fn blank_out_notices(lines: &mut [String]) {
     let mut in_notice = false;
     for line in lines.iter_mut() {
-        if line.trim_start().starts_with("<<THIS ELECTRONIC VERSION") {
-            in_notice = true;
-        }
+        in_notice |= line.trim_start().starts_with("<<THIS ELECTRONIC VERSION");
         if in_notice {
-            let closes = line.contains(">>");
+            in_notice = !line.contains(">>");
             line.clear();
-            if closes {
-                in_notice = false;
-            }
         }
     }
 }
@@ -1059,49 +1054,57 @@ fn push_speech_at(ctx: &mut Ctx, st: &mut PlayState, line: usize, indent: usize,
 /// Pushes `text`, splitting out `[ ... ]` spans as directions. Text outside
 /// brackets gets `outside` as its kind. Brackets may span lines (up to 4).
 fn push_with_brackets(ctx: &mut Ctx, st: &mut PlayState, line: usize, indent: usize, text: &str, outside: Kind) {
-    let mut rest = text;
-    loop {
-        if st.in_bracket.is_some() {
-            match rest.find(']') {
-                Some(j) => {
-                    ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, &rest[..j]);
-                    rest = &rest[j + 1..];
-                    st.in_bracket = None;
-                    // "[A dance] Exeunt": an exit right after a bracketed direction.
-                    let fw = first_word_lower(rest);
-                    if outside == Kind::Text && matches!(fw.as_str(), "exit" | "exeunt") && !rest.contains('[') {
-                        ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, rest);
-                        return;
-                    }
-                }
-                None => {
-                    ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, rest);
-                    st.bracket_lines += 1;
-                    if st.bracket_lines >= 4 {
-                        st.in_bracket = None;
-                        ctx.warnings.push(format!(
-                            "Unclosed '[' near line {}; stopped treating text as a direction.",
-                            line + 1
-                        ));
-                    }
-                    return;
-                }
-            }
+    let mut rest = Some(text);
+    while let Some(r) = rest {
+        rest = if st.in_bracket.is_some() {
+            inside_bracket(ctx, st, line, r, outside)
         } else {
-            match rest.find('[') {
-                Some(j) => {
-                    ctx.push(st.act, st.scene, st.speaker, outside, line, &rest[..j]);
-                    rest = &rest[j + 1..];
-                    st.in_bracket = Some(indent);
-                    st.bracket_lines = 0;
-                }
-                None => {
-                    ctx.push(st.act, st.scene, st.speaker, outside, line, rest);
-                    return;
-                }
-            }
-        }
+            outside_bracket(ctx, st, line, indent, r, outside)
+        };
     }
+}
+
+/// Text inside an open `[`: everything up to `]` is a direction. Returns the text after
+/// the bracket, or `None` when nothing is left to push.
+fn inside_bracket<'t>(ctx: &mut Ctx, st: &mut PlayState, line: usize, text: &'t str, outside: Kind) -> Option<&'t str> {
+    let Some(j) = text.find(']') else {
+        ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, text);
+        st.bracket_lines += 1;
+        if st.bracket_lines >= 4 {
+            st.in_bracket = None;
+            ctx.warnings.push(format!("Unclosed '[' near line {}; stopped treating text as a direction.", line + 1));
+        }
+        return None;
+    };
+    ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, &text[..j]);
+    st.in_bracket = None;
+    let rest = &text[j + 1..];
+    // "[A dance] Exeunt": an exit right after a bracketed direction.
+    let exits = matches!(first_word_lower(rest).as_str(), "exit" | "exeunt") && !rest.contains('[');
+    if outside == Kind::Text && exits {
+        ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, rest);
+        return None;
+    }
+    Some(rest)
+}
+
+/// Text outside brackets, up to the next `[`. Returns the text after the `[`, or `None` when there is none.
+fn outside_bracket<'t>(
+    ctx: &mut Ctx,
+    st: &mut PlayState,
+    line: usize,
+    indent: usize,
+    text: &'t str,
+    outside: Kind,
+) -> Option<&'t str> {
+    let Some(j) = text.find('[') else {
+        ctx.push(st.act, st.scene, st.speaker, outside, line, text);
+        return None;
+    };
+    ctx.push(st.act, st.scene, st.speaker, outside, line, &text[..j]);
+    st.in_bracket = Some(indent);
+    st.bracket_lines = 0;
+    Some(&text[j + 1..])
 }
 
 fn segment_poem(ctx: &mut Ctx, from: usize, end: usize) {
@@ -1109,24 +1112,10 @@ fn segment_poem(ctx: &mut Ctx, from: usize, end: usize) {
     let lines = ctx.lines;
     for (i, line) in lines.iter().enumerate().take(end).skip(from) {
         let t = line.trim();
-        if t.is_empty() {
-            continue;
-        }
-        if is_byline(t) {
-            ctx.push(0, section, None, Kind::Heading, i, t);
-            continue;
-        }
-        if let Some(n) = parse_number(t.trim_end_matches('.')) {
-            section = u8::try_from(n).unwrap_or(u8::MAX);
-            ctx.push(0, section, None, Kind::Heading, i, t);
-            continue;
-        }
-        let has_caps_word = t.split(|c: char| !c.is_alphabetic()).any(|w| w.chars().count() >= 2);
-        if has_caps_word && !t.chars().any(char::is_lowercase) {
-            ctx.push(0, section, None, Kind::Heading, i, t);
-            continue;
-        }
-        ctx.push(0, section, None, Kind::Text, i, t);
+        let number = parse_number(t.trim_end_matches('.')).map(|n| u8::try_from(n).unwrap_or(u8::MAX));
+        section = number.unwrap_or(section);
+        let heading = number.is_some() || is_byline(t) || is_caps_line(t);
+        ctx.push(0, section, None, if heading { Kind::Heading } else { Kind::Text }, i, t);
     }
 }
 
