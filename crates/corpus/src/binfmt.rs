@@ -20,8 +20,6 @@
 //! not stored separately: it is the slice `start..start+length` of its line.
 //! Everything derived (postings, trie, counts) is rebuilt on load by [`crate::Index`].
 
-use std::collections::HashMap;
-
 use crate::corpus::Corpus;
 use crate::segment::{Chunk, Edition, Kind, Review, Segmented, Speaker, Work};
 use crate::tokenize::tokenize_spans;
@@ -250,112 +248,74 @@ impl Corpus {
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Corpus, String> {
-        let mut r = Reader { buf: bytes, pos: 0 };
+        let mut r = Reader::open(bytes)?;
+        let (mut seg, stored) = r.segmented()?;
+        let (vocab, tokens) = r.vocab_and_tokens()?;
+        let token_chunk = token_chunks(&stored, tokens.len())?;
+        attach_texts(&mut seg, &stored)?;
+        let word_ids = vocab.iter().enumerate().map(|(i, w)| (w.clone(), i as u32)).collect();
+        let corpus = Corpus { seg, vocab, word_ids, tokens, token_chunk };
+        corpus.check_tokens()?;
+        Ok(corpus)
+    }
+
+    /// Re-tokenizing each chunk must give back the stored tokens. Cheap insurance
+    /// that the file and the tokenizer agree.
+    fn check_tokens(&self) -> Result<(), String> {
+        let spans = self.seg.chunks.iter().flat_map(|chunk| tokenize_spans(&chunk.text));
+        let mut stored = self.tokens.iter();
+        for span in spans {
+            let id = self.word_ids.get(&span.word);
+            let id = id.ok_or_else(|| format!("corpus.bin: word {:?} missing from vocabulary", span.word))?;
+            if stored.next() != Some(id) {
+                return Err(format!(
+                    "corpus.bin does not match this tokenizer (at {:?}); rerun `cargo run -p ingest`",
+                    span.word
+                ));
+            }
+        }
+        match stored.next() {
+            Some(_) => Err("corpus.bin: token count does not match the text".into()),
+            None => Ok(()),
+        }
+    }
+}
+
+/// What the file stores per chunk besides the chunk itself: its text's byte length and its token count.
+struct StoredChunk {
+    len: usize,
+    tokens: usize,
+}
+
+impl<'a> Reader<'a> {
+    /// Checks the magic string and the format version.
+    fn open(bytes: &'a [u8]) -> Result<Reader<'a>, String> {
         if !bytes.starts_with(MAGIC) {
             return Err("not a corpus.bin file (bad magic)".into());
         }
-        r.pos = MAGIC.len();
+        let mut r = Reader { buf: bytes, pos: MAGIC.len() };
         let version = r.uv()?;
         if version != VERSION {
             return Err(format!("corpus.bin version {version}, expected {VERSION}; rerun `cargo run -p ingest`"));
         }
-        let edition = edition_from(r.u8()?)?;
-        let line_offset = r.u32()?;
+        Ok(r)
+    }
 
-        let n_lines = r.len()?;
-        let joined = r.str()?;
-        let lines: Vec<String> = if n_lines == 0 { Vec::new() } else { joined.split('\n').map(str::to_string).collect() };
-        if lines.len() != n_lines {
-            return Err(format!("corpus.bin: expected {n_lines} lines, found {}", lines.len()));
-        }
+    /// A count, then that many items.
+    fn list<T>(&mut self, mut item: impl FnMut(&mut Self, usize) -> Result<T, String>) -> Result<Vec<T>, String> {
+        let n = self.len()?;
+        (0..n).map(|i| item(self, i)).collect()
+    }
 
-        let n_works = r.len()?;
-        let mut works = Vec::with_capacity(n_works);
-        for id in 0..n_works {
-            let title = r.str()?.to_string();
-            let short = r.str()?.to_string();
-            let genre = genre_from(r.u8()?)?;
-            let year = u16::try_from(r.uv()?).map_err(|_| "bad year")?;
-            let kind = work_kind_from(r.u8()?)?;
-            works.push(Work {
-                id: id as u16,
-                title,
-                short,
-                genre,
-                year: (year != 0).then_some(year),
-                kind,
-                first_line: r.u32()?,
-                body_line: r.u32()?,
-                end_line: r.u32()?,
-            });
-        }
-
-        let n_speakers = r.len()?;
-        let mut speakers = Vec::with_capacity(n_speakers);
-        for _ in 0..n_speakers {
-            let work = u16::try_from(r.uv()?).map_err(|_| "bad speaker work")?;
-            speakers.push(Speaker { work, name: r.str()?.to_string() });
-        }
-
-        let n_chunks = r.len()?;
-        let mut chunks = Vec::with_capacity(n_chunks);
-        let mut chunk_tokens = Vec::with_capacity(n_chunks);
-        let mut chunk_lens = Vec::with_capacity(n_chunks);
-        let mut line = 0u32;
-        for _ in 0..n_chunks {
-            let work = u16::try_from(r.uv()?).map_err(|_| "bad chunk work")?;
-            let act = r.u8()?;
-            let scene = r.u8()?;
-            let speaker = match r.u32()? {
-                0 => None,
-                s => Some(s - 1),
-            };
-            let kind = kind_from(r.u8()?)?;
-            line += r.u32()?;
-            let start = r.u32()?;
-            chunk_lens.push(r.uv()? as usize);
-            chunk_tokens.push(r.uv()? as usize);
-            chunks.push(Chunk { work, act, scene, speaker, kind, line, start, text: String::new() });
-        }
-
-        let n_vocab = r.len()?;
-        let mut vocab = Vec::with_capacity(n_vocab);
-        for _ in 0..n_vocab {
-            vocab.push(r.str()?.to_string());
-        }
-
-        let n_tokens = r.len()?;
-        let mut tokens = Vec::with_capacity(n_tokens);
-        for _ in 0..n_tokens {
-            let t = r.u32()?;
-            if t as usize >= vocab.len() {
-                return Err("corpus.bin: token refers to an unknown word".into());
-            }
-            tokens.push(t);
-        }
-        if r.pos != bytes.len() {
-            return Err("corpus.bin: unexpected trailing bytes".into());
-        }
-
-        // Rebuild token -> chunk, and each chunk's text from its line.
-        let mut token_chunk = Vec::with_capacity(n_tokens);
-        for (ci, &n) in chunk_tokens.iter().enumerate() {
-            token_chunk.extend(std::iter::repeat_n(ci as u32, n));
-        }
-        if token_chunk.len() != tokens.len() {
-            return Err("corpus.bin: chunk token counts do not match the token list".into());
-        }
-        for (chunk, &len) in chunks.iter_mut().zip(&chunk_lens) {
-            let l = lines.get(chunk.line as usize).ok_or("corpus.bin: chunk line out of range")?;
-            let start = chunk.start as usize;
-            let text = l.get(start..start + len).ok_or("corpus.bin: chunk offset out of range")?;
-            chunk.text = text.to_string();
-        }
-
-        let mut word_ids = HashMap::with_capacity(vocab.len());
-        for (i, w) in vocab.iter().enumerate() {
-            word_ids.insert(w.clone(), i as u32);
-        }
+    /// Edition, lines, works, speakers and chunks (whose text is attached later).
+    fn segmented(&mut self) -> Result<(Segmented, Vec<StoredChunk>), String> {
+        let edition = edition_from(self.u8()?)?;
+        let line_offset = self.u32()?;
+        let lines = self.lines()?;
+        let works = self.list(Reader::work)?;
+        let speakers = self.list(Reader::speaker)?;
+        let mut line = 0;
+        let (chunks, stored): (Vec<Chunk>, Vec<StoredChunk>) = self.list(|r, _| r.chunk(&mut line))?.into_iter().unzip();
         let seg = Segmented {
             edition,
             lines,
@@ -366,32 +326,104 @@ impl Corpus {
             warnings: Vec::new(),
             review: Review::default(),
         };
-        let corpus = Corpus { seg, vocab, word_ids, tokens, token_chunk };
-        corpus.check_tokens()?;
-        Ok(corpus)
+        Ok((seg, stored))
     }
 
-    /// Re-tokenizing each chunk must give back the stored tokens. Cheap insurance
-    /// that the file and the tokenizer agree.
-    fn check_tokens(&self) -> Result<(), String> {
-        let mut t = 0;
-        for chunk in &self.seg.chunks {
-            for span in tokenize_spans(&chunk.text) {
-                let Some(&id) = self.word_ids.get(&span.word) else {
-                    return Err(format!("corpus.bin: word {:?} missing from vocabulary", span.word));
-                };
-                if self.tokens.get(t) != Some(&id) {
-                    return Err(format!(
-                        "corpus.bin does not match this tokenizer (at {:?}); rerun `cargo run -p ingest`",
-                        span.word
-                    ));
-                }
-                t += 1;
-            }
+    fn lines(&mut self) -> Result<Vec<String>, String> {
+        let n_lines = self.len()?;
+        let joined = self.str()?;
+        let lines: Vec<String> = if n_lines == 0 { Vec::new() } else { joined.split('\n').map(str::to_string).collect() };
+        if lines.len() != n_lines {
+            return Err(format!("corpus.bin: expected {n_lines} lines, found {}", lines.len()));
         }
-        if t != self.tokens.len() {
-            return Err("corpus.bin: token count does not match the text".into());
+        Ok(lines)
+    }
+
+    fn work(&mut self, id: usize) -> Result<Work, String> {
+        let title = self.str()?.to_string();
+        let short = self.str()?.to_string();
+        let genre = self.code(genre_from)?;
+        let year = self.u16("bad year")?;
+        let kind = self.code(work_kind_from)?;
+        let [first_line, body_line, end_line] = self.u32s()?;
+        let year = (year != 0).then_some(year);
+        Ok(Work { id: id as u16, title, short, genre, year, kind, first_line, body_line, end_line })
+    }
+
+    fn speaker(&mut self, _: usize) -> Result<Speaker, String> {
+        let work = self.u16("bad speaker work")?;
+        Ok(Speaker { work, name: self.str()?.to_string() })
+    }
+
+    /// One chunk; `line` carries the previous chunk's line (lines are stored as deltas).
+    fn chunk(&mut self, line: &mut u32) -> Result<(Chunk, StoredChunk), String> {
+        let work = self.u16("bad chunk work")?;
+        let (act, scene) = (self.u8()?, self.u8()?);
+        let speaker = self.u32()?.checked_sub(1);
+        let kind = self.code(kind_from)?;
+        let [delta, start, len, tokens] = self.u32s()?;
+        *line += delta;
+        let stored = StoredChunk { len: len as usize, tokens: tokens as usize };
+        Ok((Chunk { work, act, scene, speaker, kind, line: *line, start, text: String::new() }, stored))
+    }
+
+    /// A one-byte code decoded by `from`.
+    fn code<T>(&mut self, from: fn(u8) -> Result<T, String>) -> Result<T, String> {
+        from(self.u8()?)
+    }
+
+    fn u16(&mut self, what: &str) -> Result<u16, String> {
+        u16::try_from(self.uv()?).map_err(|_| what.to_string())
+    }
+
+    /// `N` varints in a row, each fitting a u32.
+    fn u32s<const N: usize>(&mut self) -> Result<[u32; N], String> {
+        let mut out = [0; N];
+        for v in &mut out {
+            *v = self.u32()?;
+        }
+        Ok(out)
+    }
+
+    /// The vocabulary, then the tokens (word ids), which must end the file.
+    fn vocab_and_tokens(&mut self) -> Result<(Vec<String>, Vec<u32>), String> {
+        let vocab = self.list(|r, _| Ok(r.str()?.to_string()))?;
+        let tokens = self.tokens(vocab.len())?;
+        self.finish()?;
+        Ok((vocab, tokens))
+    }
+
+    fn tokens(&mut self, vocab_len: usize) -> Result<Vec<u32>, String> {
+        let known = |t: u32| ((t as usize) < vocab_len).then_some(t);
+        let unknown = || "corpus.bin: token refers to an unknown word".to_string();
+        self.list(|r, _| known(r.u32()?).ok_or_else(unknown))
+    }
+
+    fn finish(&self) -> Result<(), String> {
+        if self.pos != self.buf.len() {
+            return Err("corpus.bin: unexpected trailing bytes".into());
         }
         Ok(())
     }
+}
+
+/// Rebuilds the token -> chunk map from each chunk's token count.
+fn token_chunks(stored: &[StoredChunk], n_tokens: usize) -> Result<Vec<u32>, String> {
+    let token_chunk: Vec<u32> =
+        stored.iter().enumerate().flat_map(|(ci, s)| std::iter::repeat_n(ci as u32, s.tokens)).collect();
+    if token_chunk.len() != n_tokens {
+        return Err("corpus.bin: chunk token counts do not match the token list".into());
+    }
+    Ok(token_chunk)
+}
+
+/// Each chunk's text is a slice of its line.
+fn attach_texts(seg: &mut Segmented, stored: &[StoredChunk]) -> Result<(), String> {
+    for (chunk, s) in seg.chunks.iter_mut().zip(stored) {
+        let l = seg.lines.get(chunk.line as usize).ok_or("corpus.bin: chunk line out of range")?;
+        let start = chunk.start as usize;
+        let text = l.get(start..start + s.len).ok_or("corpus.bin: chunk offset out of range")?;
+        chunk.text = text.to_string();
+    }
+    Ok(())
 }
