@@ -2,6 +2,7 @@
 //! parsed with `JSON.parse` on the TypeScript side (see `web/src/types.ts`).
 
 use corpus::index::mode;
+use corpus::json;
 use corpus::stats::{self, Resolved};
 use corpus::view::{self, ViewOpts};
 use corpus::Index;
@@ -78,11 +79,11 @@ impl Explorer {
             children: pick(children, d.children),
             max_nodes: pick(max_nodes, d.max_nodes),
         };
-        view::trie_view(&self.ix.trie, query, mode(include_stage), &opts).to_string()
+        json::to_string(&view::trie_view(&self.ix.trie, query, mode(include_stage), &opts))
     }
 
     /// The next level under a "+N more" stub; `target` (the view's target id) sets focus.
     pub fn expand(&self, node_id: u32, include_stage: bool, limit: usize, target: Option<u32>) -> String {
-        view::expand(&self.ix.trie, node_id, mode(include_stage), limit, target).to_string()
+        json::to_string(&view::expand(&self.ix.trie, node_id, mode(include_stage), limit, target))
     }
 }

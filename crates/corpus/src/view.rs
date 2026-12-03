@@ -11,7 +11,9 @@
 
 use std::collections::HashMap;
 
-use crate::json::Json;
+use serde::Serialize;
+
+use crate::json;
 use crate::tokenize::normalize_query;
 use crate::trie::{NodeId, Trie};
 
@@ -33,23 +35,13 @@ impl Default for ViewOpts {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Role {
     Path,
     Target,
     Sibling,
     Descendant,
-}
-
-impl Role {
-    fn as_str(self) -> &'static str {
-        match self {
-            Role::Path => "path",
-            Role::Target => "target",
-            Role::Sibling => "sibling",
-            Role::Descendant => "descendant",
-        }
-    }
 }
 
 /// Focus for a node `distance` edges away from the target. Beyond `i32::MAX` edges
@@ -164,8 +156,59 @@ impl Picked {
     }
 }
 
+/// What [`trie_view`] returns: the search, its target node and the focused subtree.
+#[derive(Clone, Debug, Serialize)]
+pub struct TrieView {
+    /// The normalized query.
+    pub query: String,
+    /// Whether the whole query is a prefix in the trie (else `target` is its longest match).
+    pub found: bool,
+    pub target: NodeId,
+    pub target_prefix: String,
+    pub include_stage: bool,
+    pub node_count: usize,
+    pub root: ViewNode,
+}
+
+/// One drawn node with the children picked for the view.
+#[derive(Clone, Debug, Serialize)]
+pub struct ViewNode {
+    pub id: NodeId,
+    /// The edge letter ("" for the root).
+    pub ch: String,
+    pub prefix: String,
+    pub depth: u16,
+    /// A counted word ends here.
+    pub word: bool,
+    pub count: u64,
+    pub subtree_count: u64,
+    pub subtree_words: u32,
+    #[serde(serialize_with = "json::num")]
+    pub focus: f64,
+    pub role: Role,
+    pub children: Vec<ViewNode>,
+    /// The children left out, summed (`None` when all are shown).
+    pub more: Option<More>,
+}
+
+/// The hidden children of a node, behind a "+N more" stub.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct More {
+    pub nodes: u32,
+    pub words: u32,
+    pub count: u64,
+}
+
+/// What [`expand`] returns: the node, or `{"error": ...}` for an unknown id.
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum Expansion {
+    Node(ViewNode),
+    Error { error: String },
+}
+
 /// The focused subtree for `query` in mode `m` (0 = spoken text only).
-pub fn trie_view(trie: &Trie, query: &str, m: usize, opts: &ViewOpts) -> Json {
+pub fn trie_view(trie: &Trie, query: &str, m: usize, opts: &ViewOpts) -> TrieView {
     let text = normalize_query(query);
     let (target, found) = longest_match(trie, &text, m);
     let path = trie.path(target);
@@ -184,22 +227,22 @@ pub fn trie_view(trie: &Trie, query: &str, m: usize, opts: &ViewOpts) -> Json {
 
     let node_count = picked.roles.len();
     let root = render(trie, 0, String::new(), m, &picked.roles, Some(target));
-    Json::Obj(vec![
-        ("query", Json::str(text)),
-        ("found", Json::Bool(found)),
-        ("target", Json::int(target)),
-        ("target_prefix", Json::str(trie.prefix_of(target))),
-        ("include_stage", Json::Bool(m == 1)),
-        ("node_count", Json::int(node_count)),
-        ("root", root),
-    ])
+    TrieView {
+        query: text,
+        found,
+        target,
+        target_prefix: trie.prefix_of(target),
+        include_stage: m == 1,
+        node_count,
+        root,
+    }
 }
 
 /// One more level under `node`: its `limit` strongest children, each with a
 /// `more` summary of its own children. `target`, if given, sets the focus.
-pub fn expand(trie: &Trie, node: NodeId, m: usize, limit: usize, target: Option<NodeId>) -> Json {
+pub fn expand(trie: &Trie, node: NodeId, m: usize, limit: usize, target: Option<NodeId>) -> Expansion {
     if node as usize >= trie.nodes.len() {
-        return Json::Obj(vec![("error", Json::str(format!("no trie node {node}")))]);
+        return Expansion::Error { error: format!("no trie node {node}") };
     }
     let mut roles = HashMap::new();
     roles.insert(node, Role::Descendant);
@@ -207,7 +250,7 @@ pub fn expand(trie: &Trie, node: NodeId, m: usize, limit: usize, target: Option<
         roles.insert(c, Role::Descendant);
     }
     let target = target.filter(|&t| (t as usize) < trie.nodes.len());
-    render(trie, node, trie.prefix_of(node), m, &roles, target)
+    Expansion::Node(render(trie, node, trie.prefix_of(node), m, &roles, target))
 }
 
 fn render(
@@ -217,7 +260,7 @@ fn render(
     m: usize,
     roles: &HashMap<NodeId, Role>,
     target: Option<NodeId>,
-) -> Json {
+) -> ViewNode {
     let n = trie.node(id);
     let mut shown = Vec::new();
     let (mut more_nodes, mut more_words, mut more_count) = (0u32, 0u32, 0u64);
@@ -236,35 +279,37 @@ fn render(
             more_count += cn.subtree_count[m];
         }
     }
-    let more = if more_nodes == 0 {
-        Json::Null
-    } else {
-        Json::Obj(vec![
-            ("nodes", Json::int(more_nodes)),
-            ("words", Json::int(more_words)),
-            ("count", Json::int(more_count)),
-        ])
-    };
+    let more = (more_nodes > 0).then_some(More { nodes: more_nodes, words: more_words, count: more_count });
     let f = target.map_or(1.0, |t| focus(distance(trie, id, t)));
-    Json::Obj(vec![
-        ("id", Json::int(id)),
-        ("ch", if id == 0 { Json::str("") } else { Json::str(n.ch.to_string()) }),
-        ("prefix", Json::str(prefix)),
-        ("depth", Json::int(n.depth)),
-        ("word", Json::Bool(n.word.is_some() && n.count[m] > 0)),
-        ("count", Json::int(n.count[m])),
-        ("subtree_count", Json::int(n.subtree_count[m])),
-        ("subtree_words", Json::int(n.subtree_words[m])),
-        ("focus", Json::num((f * 1000.0).round() / 1000.0)),
-        ("role", Json::str(roles.get(&id).copied().unwrap_or(Role::Descendant).as_str())),
-        ("children", Json::Arr(shown)),
-        ("more", more),
-    ])
+    ViewNode {
+        id,
+        ch: if id == 0 { String::new() } else { n.ch.to_string() },
+        prefix,
+        depth: n.depth,
+        word: n.word.is_some() && n.count[m] > 0,
+        count: n.count[m],
+        subtree_count: n.subtree_count[m],
+        subtree_words: n.subtree_words[m],
+        focus: (f * 1000.0).round() / 1000.0,
+        role: roles.get(&id).copied().unwrap_or(Role::Descendant),
+        children: shown,
+        more,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
+
+    /// The view as the JSON the browser gets.
+    fn trie_view(trie: &Trie, query: &str, m: usize, opts: &ViewOpts) -> Value {
+        serde_json::to_value(super::trie_view(trie, query, m, opts)).expect("serializes")
+    }
+
+    fn expand(trie: &Trie, node: NodeId, m: usize, limit: usize, target: Option<NodeId>) -> Value {
+        serde_json::to_value(super::expand(trie, node, m, limit, target)).expect("serializes")
+    }
 
     fn sample() -> Trie {
         let vocab: Vec<String> = ["love", "lover", "loved", "lord", "enter", "lovely", "lo", "lust", "a"]
@@ -276,28 +321,19 @@ mod tests {
         Trie::build(&vocab, &counts)
     }
 
-    fn get<'a>(j: &'a Json, key: &str) -> &'a Json {
-        match j {
-            Json::Obj(f) => &f.iter().find(|(k, _)| *k == key).unwrap_or_else(|| panic!("no key {key}")).1,
-            _ => panic!("not an object"),
-        }
+    fn get<'a>(j: &'a Value, key: &str) -> &'a Value {
+        j.get(key).unwrap_or_else(|| panic!("no key {key}"))
     }
 
-    fn kids(j: &Json) -> &[Json] {
-        match get(j, "children") {
-            Json::Arr(a) => a,
-            _ => panic!(),
-        }
+    fn kids(j: &Value) -> &[Value] {
+        get(j, "children").as_array().expect("children is an array")
     }
 
-    fn s(j: &Json) -> &str {
-        match j {
-            Json::Str(s) => s,
-            _ => panic!("not a string"),
-        }
+    fn s(j: &Value) -> &str {
+        j.as_str().expect("a string")
     }
 
-    fn all(j: &Json, out: &mut Vec<String>) {
+    fn all(j: &Value, out: &mut Vec<String>) {
         out.push(s(get(j, "prefix")).to_string());
         for k in kids(j) {
             all(k, out);
@@ -308,18 +344,18 @@ mod tests {
     fn path_target_and_descendants() {
         let t = sample();
         let v = trie_view(&t, "LOV", 0, &ViewOpts::default());
-        assert_eq!(get(&v, "found"), &Json::Bool(true));
+        assert_eq!(get(&v, "found"), &json!(true));
         assert_eq!(s(get(&v, "target_prefix")), "lov");
         let root = get(&v, "root");
         assert_eq!(s(get(root, "role")), "path");
         // root → l → lo → lov
         let l = kids(root).iter().find(|k| s(get(k, "ch")) == "l").unwrap();
         let lo = &kids(l)[0];
-        assert_eq!(get(lo, "word"), &Json::Bool(true));
+        assert_eq!(get(lo, "word"), &json!(true));
         let lov = kids(lo).iter().find(|k| s(get(k, "ch")) == "v").unwrap();
         assert_eq!(s(get(lov, "role")), "target");
-        assert_eq!(get(lov, "focus"), &Json::Num(1.0));
-        assert_eq!(get(lov, "subtree_count"), &Json::Int(16));
+        assert_eq!(get(lov, "focus"), &json!(1));
+        assert_eq!(get(lov, "subtree_count"), &json!(16));
         let mut names = Vec::new();
         all(root, &mut names);
         for w in ["love", "lover", "loved", "lovely", "lor", "lu", "a"] {
@@ -360,31 +396,31 @@ mod tests {
         assert_eq!(names, vec!["", "l", "lo", "lov", "love"]);
         // The root's hidden branch is "a".
         let more = get(get(&v, "root"), "more");
-        assert_eq!(get(more, "nodes"), &Json::Int(1));
-        assert_eq!(get(more, "count"), &Json::Int(9));
+        assert_eq!(get(more, "nodes"), &json!(1));
+        assert_eq!(get(more, "count"), &json!(9));
         // "love" has hidden children r, d, l.
         let love = t.find("love").unwrap();
         let ex = expand(&t, love, 0, 2, Some(t.find("lov").unwrap()));
         assert_eq!(kids(&ex).len(), 2);
-        assert_eq!(get(get(&ex, "more"), "nodes"), &Json::Int(1));
-        assert_eq!(get(&ex, "focus"), &Json::Num(0.85));
+        assert_eq!(get(get(&ex, "more"), "nodes"), &json!(1));
+        assert_eq!(get(&ex, "focus"), &json!(0.85));
 
         let tiny = ViewOpts { siblings: 5, depth: 3, children: 6, max_nodes: 6 };
         let v = trie_view(&t, "lov", 0, &tiny);
-        assert_eq!(get(&v, "node_count"), &Json::Int(6));
+        assert_eq!(get(&v, "node_count"), &json!(6));
     }
 
     #[test]
     fn unknown_query_falls_back_to_longest_prefix() {
         let t = sample();
         let v = trie_view(&t, "lovz", 0, &ViewOpts::default());
-        assert_eq!(get(&v, "found"), &Json::Bool(false));
+        assert_eq!(get(&v, "found"), &json!(false));
         assert_eq!(s(get(&v, "target_prefix")), "lov");
         // A stage-only branch does not count as a match in mode 0.
         let v = trie_view(&t, "ent", 0, &ViewOpts::default());
         assert_eq!(s(get(&v, "target_prefix")), "");
         let v = trie_view(&t, "", 0, &ViewOpts::default());
-        assert_eq!(get(&v, "found"), &Json::Bool(true));
-        assert_eq!(get(&v, "target"), &Json::Int(0));
+        assert_eq!(get(&v, "found"), &json!(true));
+        assert_eq!(get(&v, "target"), &json!(0));
     }
 }

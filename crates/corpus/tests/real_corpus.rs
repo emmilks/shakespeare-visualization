@@ -5,13 +5,13 @@
 //! editions or changing `view.rs` on purpose, regenerate them with
 //! `UPDATE_EXPECT=1 cargo test -p corpus --test real_corpus` and review the diff.
 
-use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use corpus::json::Json;
-use corpus::view::{expand, trie_view, ViewOpts};
+use corpus::trie::{NodeId, Trie};
+use corpus::view::ViewOpts;
 use corpus::Index;
+use serde_json::Value;
 
 fn index() -> Option<&'static Index> {
     static IX: OnceLock<Option<Index>> = OnceLock::new();
@@ -28,44 +28,37 @@ fn index() -> Option<&'static Index> {
     .as_ref()
 }
 
-fn get<'a>(j: &'a Json, key: &str) -> &'a Json {
-    match j {
-        Json::Obj(f) => &f.iter().find(|(k, _)| *k == key).unwrap_or_else(|| panic!("no key {key}")).1,
-        _ => panic!("not an object"),
-    }
+/// The view as the JSON the browser gets.
+fn trie_view(trie: &Trie, query: &str, m: usize, opts: &ViewOpts) -> Value {
+    serde_json::to_value(corpus::view::trie_view(trie, query, m, opts)).expect("serializes")
 }
 
-fn int(j: &Json) -> i64 {
-    match j {
-        Json::Int(i) => *i,
-        _ => panic!("not an int: {j:?}"),
-    }
+fn expand(trie: &Trie, node: NodeId, m: usize, limit: usize, target: Option<NodeId>) -> Value {
+    serde_json::to_value(corpus::view::expand(trie, node, m, limit, target)).expect("serializes")
 }
 
-fn num(j: &Json) -> f64 {
-    match j {
-        Json::Int(i) => *i as f64,
-        Json::Num(f) => *f,
-        _ => panic!("not a number: {j:?}"),
-    }
+fn get<'a>(j: &'a Value, key: &str) -> &'a Value {
+    j.get(key).unwrap_or_else(|| panic!("no key {key}"))
 }
 
-fn s(j: &Json) -> &str {
-    match j {
-        Json::Str(s) => s,
-        _ => panic!("not a string: {j:?}"),
-    }
+fn int(j: &Value) -> i64 {
+    j.as_i64().unwrap_or_else(|| panic!("not an int: {j:?}"))
 }
 
-fn kids(j: &Json) -> &[Json] {
-    match get(j, "children") {
-        Json::Arr(a) => a,
-        _ => panic!("children is not an array"),
-    }
+fn num(j: &Value) -> f64 {
+    j.as_f64().unwrap_or_else(|| panic!("not a number: {j:?}"))
+}
+
+fn s(j: &Value) -> &str {
+    j.as_str().unwrap_or_else(|| panic!("not a string: {j:?}"))
+}
+
+fn kids(j: &Value) -> &[Value] {
+    get(j, "children").as_array().expect("children is an array")
 }
 
 /// Checks every node of a view against the trie and returns the node count.
-fn check(ix: &Index, node: &Json, m: usize) -> usize {
+fn check(ix: &Index, node: &Value, m: usize) -> usize {
     let id = int(get(node, "id")) as u32;
     let t = ix.trie.node(id);
     assert_eq!(s(get(node, "prefix")), ix.trie.prefix_of(id));
@@ -90,7 +83,7 @@ fn check(ix: &Index, node: &Json, m: usize) -> usize {
     }
     let eligible = t.children.iter().filter(|&&c| ix.trie.node(c).subtree_words[m] > 0).count();
     match get(node, "more") {
-        Json::Null => assert_eq!(children.len(), eligible),
+        Value::Null => assert_eq!(children.len(), eligible),
         more => {
             assert_eq!(children.len() + int(get(more, "nodes")) as usize, eligible);
             words += int(get(more, "words")) as u64;
@@ -104,10 +97,9 @@ fn check(ix: &Index, node: &Json, m: usize) -> usize {
 }
 
 /// A readable outline of a view, one node per line.
-fn outline(node: &Json, depth: usize, out: &mut String) {
+fn outline(node: &Value, depth: usize, out: &mut String) {
     let prefix = s(get(node, "prefix"));
-    let _ = write!(
-        out,
+    out.push_str(&format!(
         "{:indent$}{} [{}] {}/{} f={}",
         "",
         if prefix.is_empty() { "(root)" } else { prefix },
@@ -116,9 +108,9 @@ fn outline(node: &Json, depth: usize, out: &mut String) {
         int(get(node, "subtree_count")),
         num(get(node, "focus")),
         indent = depth * 2
-    );
-    if let Json::Obj(_) = get(node, "more") {
-        let _ = write!(out, " +{}", int(get(get(node, "more"), "nodes")));
+    ));
+    if get(node, "more").is_object() {
+        out.push_str(&format!(" +{}", int(get(get(node, "more"), "nodes"))));
     }
     out.push('\n');
     for c in kids(node) {
@@ -140,7 +132,7 @@ fn view_snapshot(ix: &Index, query: &str, m: usize) -> String {
     assert!(n <= ViewOpts::default().max_nodes);
     let mut out = format!(
         "query={query:?} mode={m} found={:?} target={:?} nodes={n}\n",
-        get(&v, "found") == &Json::Bool(true),
+        get(&v, "found") == &Value::Bool(true),
         s(get(&v, "target_prefix"))
     );
     outline(get(&v, "root"), 0, &mut out);
@@ -187,5 +179,5 @@ fn expand_pages_through_children() {
     assert_eq!(letters, expected);
     check(ix, &root, 0);
     let bad = expand(&ix.trie, u32::MAX, 0, 5, None);
-    assert!(matches!(get(&bad, "error"), Json::Str(_)));
+    assert!(get(&bad, "error").is_string());
 }
