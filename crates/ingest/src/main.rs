@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+use anyhow::{anyhow, Context, Result};
 use bpaf::{construct, long, positional, OptionParser, ParseFailure, Parser};
 use corpus::{Corpus, Index};
 
@@ -115,15 +116,15 @@ fn main() -> ExitCode {
     match run(&repo_root(), &args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e}");
+            eprintln!("error: {e:#}");
             ExitCode::FAILURE
         }
     }
 }
 
 /// Runs the command in `args` with `root` as the repo root (data/ and web/public/ live there).
-fn run(root: &Path, args: &[String]) -> Result<(), String> {
-    match parse_args(args)? {
+fn run(root: &Path, args: &[String]) -> Result<()> {
+    match parse_args(args).map_err(|e| anyhow!(e))? {
         Command::Help(text) => println!("{text}"),
         Command::Build { refresh, input, dump } => build(root, refresh, input, dump)?,
         Command::Stats(a) => println!("{}", stats_cmd::run_stats(&load_index(root)?, &a)),
@@ -136,7 +137,7 @@ fn run(root: &Path, args: &[String]) -> Result<(), String> {
 
 /// Segments and tokenizes `input` (by default `data/raw/pg100.txt`, downloaded first if
 /// needed), prints the summary and writes the outputs.
-fn build(root: &Path, refresh: bool, input: Option<PathBuf>, dump: bool) -> Result<(), String> {
+fn build(root: &Path, refresh: bool, input: Option<PathBuf>, dump: bool) -> Result<()> {
     let input = match input {
         Some(p) => p,
         None => {
@@ -145,7 +146,7 @@ fn build(root: &Path, refresh: bool, input: Option<PathBuf>, dump: bool) -> Resu
             path
         }
     };
-    let bytes = std::fs::read(&input).map_err(|e| format!("reading {}: {e}", input.display()))?;
+    let bytes = std::fs::read(&input).with_context(|| format!("reading {}", input.display()))?;
     let text = String::from_utf8_lossy(&bytes);
 
     let t0 = Instant::now();
@@ -160,22 +161,22 @@ fn build(root: &Path, refresh: bool, input: Option<PathBuf>, dump: bool) -> Resu
 
 /// Writes the debug dump (if asked) and `corpus.bin`, then proves the file loads and
 /// indexes before anything depends on it.
-fn write_outputs(root: &Path, corpus: &Corpus, summary: &str, dump: bool) -> Result<(), String> {
+fn write_outputs(root: &Path, corpus: &Corpus, summary: &str, dump: bool) -> Result<()> {
     if dump {
         let dir = root.join("data").join("debug");
-        report::write_dump(corpus, summary, &dir).map_err(|e| format!("writing debug dump: {e}"))?;
+        report::write_dump(corpus, summary, &dir).context("writing debug dump")?;
         println!("Debug dump written to {}", dir.display());
     }
     let bin = bin_path(root);
     let encoded = corpus.to_bytes();
     if let Some(dir) = bin.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    std::fs::write(&bin, &encoded).map_err(|e| format!("writing {}: {e}", bin.display()))?;
+    std::fs::write(&bin, &encoded).with_context(|| format!("writing {}", bin.display()))?;
     println!("Wrote {} ({:.1} MB)", bin.display(), encoded.len() as f64 / 1e6);
 
     let t0 = Instant::now();
-    let ix = Index::from_bytes(&encoded).map_err(|e| e.to_string())?;
+    let ix = Index::from_bytes(&encoded)?;
     println!(
         "Reloaded and indexed in {:.0} ms: {} words in the trie, {} trie nodes.",
         t0.elapsed().as_secs_f64() * 1000.0,
@@ -186,16 +187,16 @@ fn write_outputs(root: &Path, corpus: &Corpus, summary: &str, dump: bool) -> Res
 }
 
 /// The index from `corpus.bin`, built first if the file is missing.
-fn load_index(root: &Path) -> Result<Index, String> {
+fn load_index(root: &Path) -> Result<Index> {
     let bin = bin_path(root);
     if !bin.exists() {
         eprintln!("{} not found; building it first.", bin.display());
         build(root, false, None, false)?;
         eprintln!();
     }
-    let bytes = std::fs::read(&bin).map_err(|e| format!("reading {}: {e}", bin.display()))?;
+    let bytes = std::fs::read(&bin).with_context(|| format!("reading {}", bin.display()))?;
     let t0 = Instant::now();
-    let ix = Index::from_bytes(&bytes).map_err(|e| format!("{e}\nRebuild it with `cargo run -p ingest`."))?;
+    let ix = Index::from_bytes(&bytes).map_err(|e| anyhow!("{e}\nRebuild it with `cargo run -p ingest`."))?;
     eprintln!("(loaded {} in {:.0} ms)", bin.display(), t0.elapsed().as_secs_f64() * 1000.0);
     Ok(ix)
 }
@@ -306,8 +307,11 @@ mod tests {
         let root = tmp.path();
         std::fs::create_dir_all(bin_path(root).parent().unwrap()).unwrap();
         std::fs::write(bin_path(root), b"not a corpus").unwrap();
-        let err = load_index(root).err().expect("an error");
+        let err = load_index(root).err().expect("an error").to_string();
         assert!(err.contains("Rebuild it with"), "{err}");
-        assert!(build(root, false, Some(root.join("missing.txt")), false).unwrap_err().starts_with("reading "));
+        assert!(build(root, false, Some(root.join("missing.txt")), false)
+            .unwrap_err()
+            .to_string()
+            .starts_with("reading "));
     }
 }

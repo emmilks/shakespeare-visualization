@@ -14,6 +14,8 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
+use anyhow::{anyhow, Context, Result};
+
 const URLS: &[&str] = &[
     "https://www.gutenberg.org/cache/epub/100/pg100.txt",
     "https://www.gutenberg.org/ebooks/100.txt.utf-8",
@@ -40,7 +42,7 @@ fn host(url: &str) -> &str {
 type Fetch<'a> = dyn FnMut(&str, &Path) -> std::io::Result<Result<(), String>> + 'a;
 
 /// Downloads the text to `path` unless it is already there (or `refresh` is set).
-pub fn ensure(path: &Path, refresh: bool) -> Result<(), String> {
+pub fn ensure(path: &Path, refresh: bool) -> Result<()> {
     if path.exists() && !refresh {
         return Ok(());
     }
@@ -68,7 +70,7 @@ fn http_get(url: &str, out: &Path) -> io::Result<Result<(), String>> {
 
 /// Tries each source in turn until one gives a plausible file; once a host fails, its
 /// other URLs are skipped.
-fn download(path: &Path, urls: &[&'static str], fetch: &mut Fetch) -> Result<(), String> {
+fn download(path: &Path, urls: &[&'static str], fetch: &mut Fetch) -> Result<()> {
     let tmp = temp_path(path)?;
     let mut failed_hosts: Vec<&str> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
@@ -83,7 +85,7 @@ fn download(path: &Path, urls: &[&'static str], fetch: &mut Fetch) -> Result<(),
         }
     }
     remove_part(&tmp)?;
-    Err(format!(
+    Err(anyhow!(
         "all download sources failed:\n  {}\nDownload {MANUAL_URL} by hand and save it as {}",
         errors.join("\n  "),
         path.display()
@@ -91,25 +93,25 @@ fn download(path: &Path, urls: &[&'static str], fetch: &mut Fetch) -> Result<(),
 }
 
 /// Where downloads are written until complete, next to `path` (its folder is created).
-fn temp_path(path: &Path) -> Result<std::path::PathBuf, String> {
+fn temp_path(path: &Path) -> Result<std::path::PathBuf> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     Ok(path.with_extension("txt.part"))
 }
 
 /// Deletes a partial download left at `tmp`; there being none is fine.
-fn remove_part(tmp: &Path) -> Result<(), String> {
+fn remove_part(tmp: &Path) -> Result<()> {
     match fs::remove_file(tmp) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(format!("removing {}: {e}", tmp.display())),
-        _ => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other.with_context(|| format!("removing {}", tmp.display())),
     }
 }
 
 /// Fetches `url` into `tmp` and, if it looks complete, moves it to `path` and notes the
 /// source next to it (`true`). A failed source is noted in `errors` (`false`); an error
 /// stops everything.
-fn attempt(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch, errors: &mut Vec<String>) -> Result<bool, String> {
+fn attempt(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch, errors: &mut Vec<String>) -> Result<bool> {
     let mut fail = |why: String| {
         println!("  {why}; trying the next source");
         errors.push(format!("{url}: {why}"));
@@ -121,7 +123,7 @@ fn attempt(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch, errors: &mut V
     // The download can't be saved: no other source would do better. A partial file is
     // removed by the next run.
     let fetched = fetch(url, tmp).map_err(|e| {
-        format!(
+        anyhow!(
             "could not save {}: {e}\nDownload {MANUAL_URL} by hand and save it as {}",
             tmp.display(),
             path.display()
@@ -134,9 +136,9 @@ fn attempt(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch, errors: &mut V
     if size < MIN_BYTES {
         return fail(format!("got only {size} bytes, probably an error page"));
     }
-    fs::rename(tmp, path).map_err(|e| format!("saving {}: {e}", path.display()))?;
+    fs::rename(tmp, path).with_context(|| format!("saving {}", path.display()))?;
     let note = path.with_extension("source.txt");
-    fs::write(&note, format!("{url}\n")).map_err(|e| format!("writing {}: {e}", note.display()))?;
+    fs::write(&note, format!("{url}\n")).with_context(|| format!("writing {}", note.display()))?;
     println!("Saved {} ({:.1} MB) from {url}", path.display(), size as f64 / 1e6);
     Ok(true)
 }
@@ -185,7 +187,7 @@ mod tests {
         let dir = tmp.path();
         let path = dir.join("pg100.txt");
         let mut asked = Vec::new();
-        let err = download(&path, URLS, &mut fake(vec![Some(10), Some(10)], &mut asked)).unwrap_err();
+        let err = download(&path, URLS, &mut fake(vec![Some(10), Some(10)], &mut asked)).unwrap_err().to_string();
         assert!(err.starts_with("all download sources failed:\n  https://a.test/1: got only 10 bytes"), "{err}");
         assert!(err.contains("https://b.test/3: got only 10 bytes"));
         assert!(!path.exists() && !dir.join("pg100.txt.part").exists());
@@ -201,7 +203,7 @@ mod tests {
             calls += 1;
             Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "access denied"))
         };
-        let err = download(&path, URLS, &mut broken).unwrap_err();
+        let err = download(&path, URLS, &mut broken).unwrap_err().to_string();
         assert!(err.starts_with("could not save ") && err.contains("access denied\nDownload "), "{err}");
         assert_eq!(calls, 1);
     }
@@ -213,7 +215,7 @@ mod tests {
         let part = dir.join("pg100.txt.part");
         remove_part(&part).expect("nothing to remove is fine");
         fs::create_dir_all(&part).unwrap();
-        let err = remove_part(&part).unwrap_err();
+        let err = remove_part(&part).unwrap_err().to_string();
         assert!(err.starts_with("removing ") && err.contains("pg100.txt.part"), "{err}");
     }
 
@@ -224,7 +226,7 @@ mod tests {
         let path = dir.join("pg100.txt");
         fs::create_dir_all(dir.join("pg100.source.txt")).unwrap();
         let mut asked = Vec::new();
-        let err = download(&path, URLS, &mut fake(vec![Some(MIN_BYTES as usize)], &mut asked)).unwrap_err();
+        let err = download(&path, URLS, &mut fake(vec![Some(MIN_BYTES as usize)], &mut asked)).unwrap_err().to_string();
         assert!(err.starts_with("writing ") && err.contains("pg100.source.txt"), "{err}");
     }
 
