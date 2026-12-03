@@ -3,7 +3,7 @@
 //!
 //! Snapshots live in `tests/snapshots/` and depend on the edition: after switching
 //! editions or changing `view.rs` on purpose, regenerate them with
-//! `UPDATE_SNAPSHOTS=1 cargo test -p corpus --test real_corpus` and review the diff.
+//! `UPDATE_EXPECT=1 cargo test -p corpus --test real_corpus` and review the diff.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -126,23 +126,11 @@ fn outline(node: &Json, depth: usize, out: &mut String) {
     }
 }
 
+/// Compares `actual` with `tests/snapshots/{name}.txt` and shows a diff when they differ;
+/// `UPDATE_EXPECT=1` rewrites the file instead.
 fn snapshot(name: &str, actual: &str) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots").join(format!("{name}.txt"));
-    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() || !path.exists() {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, actual).unwrap();
-        return;
-    }
-    let expected = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
-    if expected != actual {
-        let line = expected.lines().zip(actual.lines()).position(|(a, b)| a != b).unwrap_or(0);
-        panic!(
-            "snapshot {name} differs at line {} (UPDATE_SNAPSHOTS=1 to accept):\n  expected: {}\n  actual:   {}",
-            line + 1,
-            expected.lines().nth(line).unwrap_or("<end>"),
-            actual.lines().nth(line).unwrap_or("<end>")
-        );
-    }
+    expect_test::expect_file![path].assert_eq(actual);
 }
 
 fn view_snapshot(ix: &Index, query: &str, m: usize) -> String {

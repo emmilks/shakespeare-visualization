@@ -153,7 +153,7 @@ advisories without blocking, and Dependabot proposes dependency updates weekly. 
 `rust-toolchain.toml`. Linting the workflows locally needs actionlint (`winget install rhysd.actionlint`).
 
 The real-corpus tests read `web/public/corpus.bin` (run `npm run build:data` first). After an intended change to
-the trie view or the edition, accept new snapshots with `UPDATE_SNAPSHOTS=1 cargo test -p corpus --test real_corpus`.
+the trie view or the edition, accept new snapshots with `UPDATE_EXPECT=1 cargo test -p corpus --test real_corpus`.
 
 ## Counting rules
 

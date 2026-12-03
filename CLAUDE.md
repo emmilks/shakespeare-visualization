@@ -46,7 +46,7 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
 2. **Never change test code to get green.** Tests are `crates/*/tests/`, `#[cfg(test)]` modules, `web/test/`, `web/e2e/`
    and `web/playwright.config.ts`. Fix the app code instead. The only exceptions are a change the user asked for that
    intentionally changes behavior (then update the tests and say so), and regenerating real-corpus snapshots after an
-   intended trie-view change (`UPDATE_SNAPSHOTS=1 cargo test -p corpus --test real_corpus`, review the diff, say so).
+   intended trie-view change (`UPDATE_EXPECT=1 cargo test -p corpus --test real_corpus`, review the diff, say so).
    Adding new tests for code that has none is fine; don't modify existing ones unless strictly necessary.
 3. **Run every test suite and the build**, all from `web/`:
    - `npm run test:rust`: `cargo test --workspace` (the corpus crate incl. the real-corpus snapshots on

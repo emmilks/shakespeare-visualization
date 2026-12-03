@@ -59,7 +59,7 @@ Notes:
 Things to know:
 
 - **Snapshots** (`crates/corpus/tests/snapshots/*.txt`: love, self-, exeunt with and without stage text) depend on the
-  edition and on `view.rs`. After an intended change, run `UPDATE_SNAPSHOTS=1 cargo test -p corpus --test real_corpus`
+  edition and on `view.rs`. After an intended change, run `UPDATE_EXPECT=1 cargo test -p corpus --test real_corpus`
   and review the diff. The real-corpus tests print "skipped" and pass when `corpus.bin` is missing.
 - **Bundle**: the page (trie + dashboard, plain HTML) is 118 KB of JS (41 KB gzipped; 8 KB of that is `zod/mini`, which
   replaced full `zod` because that one alone doubled the page's JS); Observable Plot lives only in the
