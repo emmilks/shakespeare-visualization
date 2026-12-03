@@ -91,28 +91,30 @@ export class Dashboard {
     this.allLines = false;
     this.allWorks = false;
     this.kwicOffset = 0;
-    this.stats = result && result.found ? result : null;
+    this.stats = result?.found ? result : null;
     this.el.scrollTop = 0;
-    const s = this.stats;
-    if (!s) {
-      this.el.innerHTML = `<p class="notice">Search a word to see the lines it appears in, the words it keeps company with, and where Shakespeare uses it.</p>`;
-      return;
-    }
+    if (this.stats) this.showStats(this.stats);
+    else this.el.innerHTML = EMPTY;
+  }
+
+  private showStats(s: Stats): void {
     const open = readMoreOpen();
     this.el.innerHTML = [
       this.chips(s),
       panel("lines", "In context", "", `<div class="lines"><p class="empty">Loading lines…</p></div>`),
       panel("works", "Where it’s used", "Occurrences per 10,000 words, highest first", this.works(s)),
-      `<details class="more" id="more"${open ? " open" : ""}><summary>More statistics</summary><div class="more-body"><p class="empty">Loading…</p></div></details>`,
+      moreArea(open),
     ].join("");
-    this.el.querySelector<HTMLDetailsElement>("#more")!.addEventListener("toggle", (ev) => {
-      const isOpen = (ev.target as HTMLDetailsElement).open;
-      writeMoreOpen(isOpen);
-      if (isOpen) void this.loadMore();
-    });
+    this.el.querySelector<HTMLDetailsElement>("#more")!.addEventListener("toggle", (ev) => this.onToggleMore(ev));
     this.width = this.el.clientWidth;
     void this.loadLines();
     if (open) void this.loadMore();
+  }
+
+  private onToggleMore(ev: Event): void {
+    const isOpen = (ev.target as HTMLDetailsElement).open;
+    writeMoreOpen(isOpen);
+    if (isOpen) void this.loadMore();
   }
 
   // --- Often near -------------------------------------------------------------
@@ -131,19 +133,24 @@ export class Dashboard {
 
   // --- In context ---------------------------------------------------------------
 
+  /** A few sample lines, or all lines a page at a time. */
   private async loadLines(): Promise<void> {
     const s = this.stats;
     if (!s) return;
-    const my = this.seq;
+    const asked = this.linesKey();
     const all = this.allLines;
-    const offset = this.kwicOffset;
     const k = all
-      ? await this.api.kwic(s.query, this.stage, offset, PAGE)
+      ? await this.api.kwic(s.query, this.stage, this.kwicOffset, PAGE)
       : await this.api.kwicSample(s.query, this.stage, SAMPLE);
-    if (my !== this.seq || all !== this.allLines || offset !== this.kwicOffset || !("entries" in k)) return;
+    // A newer search, toggle or page may have asked for other lines meanwhile.
+    if (asked !== this.linesKey() || !("entries" in k)) return;
     const body = this.el.querySelector("#p-lines .body");
-    if (!body) return;
-    body.innerHTML = all ? this.fullLines(k) : this.sampleLines(k);
+    if (body) body.innerHTML = all ? this.fullLines(k) : this.sampleLines(k);
+  }
+
+  /** Which lines are wanted now: the search, all or a sample, and the page. */
+  private linesKey(): string {
+    return `${this.seq}:${this.allLines}:${this.kwicOffset}`;
   }
 
   /** "Hamlet 3.1", "Sonnets 18". */
@@ -180,26 +187,16 @@ export class Dashboard {
   // --- Where it's used ------------------------------------------------------------
 
   private works(s: Stats): string {
-    const works = this.summary?.works ?? [];
-    const rows = worksByRate(s, works);
+    const rows = worksByRate(s, this.summary?.works ?? []);
     const shown = this.allWorks ? rows : rows.slice(0, TOP_WORKS);
-    const items: BarItem[] = shown.map((r) => ({
-      label: r.work.short,
-      sub: plural(r.count, "time"),
-      value: r.per10k,
-      display: fmt1(r.per10k),
-      title: `${r.work.title} (${cap(r.work.genre)}${r.work.year ? `, ${r.work.year}` : ""}): ${plural(r.count, "occurrence")}, ${fmt1(r.per10k)} per 10,000 words`,
-      color: genreColor(r.work.genre),
-    }));
-    const present = GENRES.filter((g) => shown.some((r) => r.work.genre === g));
-    const legend = `<ul class="genre-legend" aria-label="Bar colors">${present
-      .map((g) => `<li><span class="swatch" style="--c:${genreColor(g)}"></span>${cap(g)}</li>`)
-      .join("")}</ul>`;
-    const toggle =
-      rows.length > TOP_WORKS
-        ? `<button type="button" class="text-button" data-all-works>${this.allWorks ? `Show top ${TOP_WORKS}` : `Show all ${rows.length} works`}</button>`
-        : "";
-    return `${legend}${barList(items, "Not in any work.")}${toggle}`;
+    return `${genreLegend(shown)}${barList(shown.map(workBar), "Not in any work.")}${this.worksToggle(rows.length)}`;
+  }
+
+  /** "Show all N works" / "Show top 10", when there are more works than the top list. */
+  private worksToggle(n: number): string {
+    if (n <= TOP_WORKS) return "";
+    const text = this.allWorks ? `Show top ${TOP_WORKS}` : `Show all ${n} works`;
+    return `<button type="button" class="text-button" data-all-works>${text}</button>`;
   }
 
   // --- More statistics ------------------------------------------------------------
@@ -211,8 +208,7 @@ export class Dashboard {
 
   private drawMore(): void {
     const body = this.el.querySelector<HTMLElement>("#more[open] .more-body");
-    if (!body || !this.more || !this.stats || !this.summary) return;
-    this.more.renderMore(body, this.stats, this.summary, this.stage);
+    if (body && this.more && this.stats && this.summary) this.more.renderMore(body, this.stats, this.summary, this.stage);
   }
 
   // --- Events -----------------------------------------------------------------------
@@ -221,26 +217,61 @@ export class Dashboard {
     const t = ev.target as HTMLElement;
     const word = t.closest<HTMLElement>("[data-word]");
     if (word) return this.events.search(word.dataset.word!);
-    if (!this.stats) return;
-    if (t.closest("[data-all-lines]")) {
-      this.allLines = !this.allLines;
-      this.kwicOffset = 0;
-      void this.loadLines().then(() =>
-        this.el.querySelector<HTMLElement>("#p-lines h2")?.scrollIntoView({ block: "nearest" }),
-      );
-      return;
-    }
-    const page = t.closest<HTMLButtonElement>("[data-page]");
-    if (page) {
-      this.kwicOffset = Math.max(0, this.kwicOffset + Number(page.dataset.page) * PAGE);
-      void this.loadLines();
-      return;
-    }
-    if (t.closest("[data-all-works]")) {
-      this.allWorks = !this.allWorks;
-      const body = this.el.querySelector("#p-works .body");
-      if (body) body.innerHTML = this.works(this.stats);
-      this.el.querySelector<HTMLElement>("#p-works [data-all-works]")?.focus();
+    const s = this.stats;
+    if (!s) return;
+    // The buttons that change what the dashboard shows.
+    const controls: [string, (el: HTMLElement) => void][] = [
+      ["[data-all-lines]", () => this.toggleAllLines()],
+      ["[data-page]", (el) => this.turnPage(Number(el.dataset.page))],
+      ["[data-all-works]", () => this.toggleAllWorks(s)],
+    ];
+    for (const [selector, act] of controls) {
+      const el = t.closest<HTMLElement>(selector);
+      if (el) return act(el);
     }
   }
+
+  private toggleAllLines(): void {
+    this.allLines = !this.allLines;
+    this.kwicOffset = 0;
+    void this.loadLines().then(() => this.el.querySelector<HTMLElement>("#p-lines h2")?.scrollIntoView({ block: "nearest" }));
+  }
+
+  /** `direction` 1 for the next page, -1 for the previous one. */
+  private turnPage(direction: number): void {
+    this.kwicOffset = Math.max(0, this.kwicOffset + direction * PAGE);
+    void this.loadLines();
+  }
+
+  private toggleAllWorks(s: Stats): void {
+    this.allWorks = !this.allWorks;
+    const body = this.el.querySelector("#p-works .body");
+    if (body) body.innerHTML = this.works(s);
+    this.el.querySelector<HTMLElement>("#p-works [data-all-works]")?.focus();
+  }
+}
+
+const EMPTY = `<p class="notice">Search a word to see the lines it appears in, the words it keeps company with, and where Shakespeare uses it.</p>`;
+
+/** The closed (or remembered open) "More statistics" area; its charts load on first open. */
+function moreArea(open: boolean): string {
+  return `<details class="more" id="more"${open ? " open" : ""}><summary>More statistics</summary><div class="more-body"><p class="empty">Loading…</p></div></details>`;
+}
+
+function workBar(r: WorkRow): BarItem {
+  return {
+    label: r.work.short,
+    sub: plural(r.count, "time"),
+    value: r.per10k,
+    display: fmt1(r.per10k),
+    title: `${r.work.title} (${cap(r.work.genre)}${r.work.year ? `, ${r.work.year}` : ""}): ${plural(r.count, "occurrence")}, ${fmt1(r.per10k)} per 10,000 words`,
+    color: genreColor(r.work.genre),
+  };
+}
+
+/** The genres among the shown works, with their bar colors. */
+function genreLegend(shown: WorkRow[]): string {
+  const present = GENRES.filter((g) => shown.some((r) => r.work.genre === g));
+  const items = present.map((g) => `<li><span class="swatch" style="--c:${genreColor(g)}"></span>${cap(g)}</li>`);
+  return `<ul class="genre-legend" aria-label="Bar colors">${items.join("")}</ul>`;
 }
