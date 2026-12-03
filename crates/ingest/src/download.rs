@@ -11,7 +11,7 @@
 //! limits, and once a host fails, its other URLs are skipped.
 
 use std::fs;
-use std::io::Write;
+use std::io;
 use std::path::Path;
 use std::process::Command;
 
@@ -75,7 +75,7 @@ fn download(path: &Path, urls: &[&'static str], fetch: &mut Fetch) -> Result<(),
             failed_hosts.push(h);
         }
     }
-    let _ = fs::remove_file(&tmp);
+    remove_part(&tmp)?;
     Err(format!(
         "all download sources failed:\n  {}\nDownload {MANUAL_URL} by hand and save it as {}",
         errors.join("\n  "),
@@ -91,6 +91,14 @@ fn temp_path(path: &Path) -> Result<std::path::PathBuf, String> {
     Ok(path.with_extension("txt.part"))
 }
 
+/// Deletes a partial download left at `tmp`; there being none is fine.
+fn remove_part(tmp: &Path) -> Result<(), String> {
+    match fs::remove_file(tmp) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(format!("removing {}: {e}", tmp.display())),
+        _ => Ok(()),
+    }
+}
+
 /// Fetches `url` into `tmp` and, if it looks complete, moves it to `path` and notes the
 /// source next to it (`true`). A failed source is noted in `errors` (`false`); an error
 /// stops everything.
@@ -100,13 +108,12 @@ fn attempt(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch, errors: &mut V
         errors.push(format!("{url}: {why}"));
         Ok(false)
     };
+    // stdout is line-buffered, so this line shows before curl starts.
     println!("Downloading {url} ...");
-    let _ = std::io::stdout().flush();
-    let _ = fs::remove_file(tmp);
-    let fetched = fetch(url, tmp).map_err(|e| {
-        let _ = fs::remove_file(tmp);
-        format!("could not run curl: {e}\nDownload {MANUAL_URL} by hand and save it as {}", path.display())
-    })?;
+    remove_part(tmp)?;
+    // A fetcher that can't run (no curl) has written nothing, so there is no partial file to remove.
+    let fetched = fetch(url, tmp)
+        .map_err(|e| format!("could not run curl: {e}\nDownload {MANUAL_URL} by hand and save it as {}", path.display()))?;
     if let Err(why) = fetched {
         return fail(why);
     }
@@ -115,7 +122,8 @@ fn attempt(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch, errors: &mut V
         return fail(format!("got only {size} bytes, probably an error page"));
     }
     fs::rename(tmp, path).map_err(|e| format!("saving {}: {e}", path.display()))?;
-    let _ = fs::write(path.with_extension("source.txt"), format!("{url}\n"));
+    let note = path.with_extension("source.txt");
+    fs::write(&note, format!("{url}\n")).map_err(|e| format!("writing {}: {e}", note.display()))?;
     println!("Saved {} ({:.1} MB) from {url}", path.display(), size as f64 / 1e6);
     Ok(true)
 }
@@ -180,6 +188,28 @@ mod tests {
         assert!(err.starts_with("could not run curl: no curl\nDownload "), "{err}");
         assert_eq!(calls, 1);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_partial_download_that_cannot_be_removed_is_an_error() {
+        let dir = temp_dir("download-part");
+        let part = dir.join("pg100.txt.part");
+        remove_part(&part).expect("nothing to remove is fine");
+        fs::create_dir_all(&part).unwrap();
+        let err = remove_part(&part).unwrap_err();
+        assert!(err.starts_with("removing ") && err.contains("pg100.txt.part"), "{err}");
+        fs::remove_dir_all(&dir).expect("remove the test folder");
+    }
+
+    #[test]
+    fn a_source_note_that_cannot_be_written_is_an_error() {
+        let dir = temp_dir("download-note");
+        let path = dir.join("pg100.txt");
+        fs::create_dir_all(dir.join("pg100.source.txt")).unwrap();
+        let mut asked = Vec::new();
+        let err = download(&path, URLS, &mut fake(vec![Some(MIN_BYTES as usize)], &mut asked)).unwrap_err();
+        assert!(err.starts_with("writing ") && err.contains("pg100.source.txt"), "{err}");
+        fs::remove_dir_all(&dir).expect("remove the test folder");
     }
 
     #[test]
