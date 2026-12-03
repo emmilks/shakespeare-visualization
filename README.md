@@ -170,7 +170,7 @@ the trie view or the edition, accept new snapshots with `UPDATE_EXPECT=1 cargo t
 ## Layout
 
 ```text
-crates/corpus   segmentation, tokenizer, corpus.bin format, index, trie, stats, JSON; no IO, no dependencies
+crates/corpus   segmentation, tokenizer, corpus.bin format, index, trie, stats, JSON; no IO (serde, postcard)
 crates/ingest   CLI: download, run the pipeline, debug dump, write web/public/corpus.bin; stats / complete
 crates/wasm     wasm-bindgen wrapper (Explorer); built into web/src/wasm by wasm-pack
                 examples/hyphens.rs: hyphenated-word report for checking the dash rule

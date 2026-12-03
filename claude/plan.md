@@ -16,7 +16,7 @@ gzipped `corpus.bin`, and the "maybe never" idea of generalizing to other texts.
 ### Change process
 
 The change process (linters, tests, CRAP ≤ 8, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 107 Rust (incl. 23 for `ingest`), 6 WASM, 72 Vitest, 2 Playwright; update them
+repo root. Current test counts: 111 Rust (incl. 26 for `ingest`), 6 WASM, 77 Vitest, 2 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -99,6 +99,11 @@ Things to know:
   Playwright tests. Left on purpose: four float-to-integer casts that round deliberately (`index.rs` Zipf sampling,
   `stats.rs` position bin and collocate total, `json.rs`), since Rust has no `From`/`TryFrom` from floats, and
   indexing by ids that are valid by construction (input from outside already uses `.get()` or range checks).
+- Libraries (2026-12-03): serde + serde_json for the JSON answers, postcard for `corpus.bin` (format version 2),
+  thiserror for `FormatError`, anyhow and bpaf in `ingest`, tempfile and expect-test in the tests; outputs unchanged
+  (the JSON is equal as values; a few tiny numbers are now written in exponent form). 111 Rust (incl. 26 for
+  `ingest`), 6 WASM, 77 Vitest, 2 Playwright tests. `.wasm` 278 KB (115 KB gzipped); `corpus.bin` 8.7 MB (3.7 MB
+  gzipped, unchanged).
 - Next: see "Later" (modern edition before publishing, deploy job when going public).
 
 ## Decisions so far
@@ -119,18 +124,20 @@ Things to know:
 | Source text | gutenberg.org first, the MIT OpenCourseWare copy (1994 edition) as fallback; currently the **MIT copy** |
 | Editions | Both supported. The 1994 edition has 38 works (no Pericles, Two Noble Kinsmen, Venus and Adonis, Lucrece, Passionate Pilgrim, Phoenix and the Turtle) and allows personal, non-commercial use only → **switch to the modern edition before publishing** (`cargo run -p ingest -- --refresh`) |
 | Speaker names | Kept as the edition writes them (the 1994 edition abbreviates some: `Ham`, `Rom`, `Jul`); mapping them to full names is an optional follow-up |
-| Serialization | **Hand-rolled `corpus.bin`** (varints; no serde) and a tiny JSON writer, so the `corpus` crate has zero dependencies and the WASM stays small |
+| Serialization | **serde**: `corpus.bin` is encoded with **postcard** (compact varints, strings borrowed on load) and the answers with **serde_json** (`json::num` rounds floats to 6 significant digits). Replaced the hand-rolled format and JSON writer (2026-12-03): less code to maintain for +35 KB of WASM (+5 KB gzipped) |
 | WASM boundary | Query functions return **JSON strings** (parsed with `JSON.parse`), not serde-wasm-bindgen objects |
 | Schema checks | **Zod** (`zod/mini`, for size): the worker checks requests, the API client checks every message and answer; the TypeScript types in `types.ts` are derived from the schemas |
-| Errors | `corpus` returns a typed `FormatError` (messages derived with `thiserror`); `ingest` and the WASM wrapper turn errors into text at their edges |
-| Download | `ingest` downloads the text with **ureq** (rustls, no default features; 21 crates), replacing a `curl` subprocess (2026-12-03): typed errors and no need for curl on the machine. `corpus` stays dependency-free |
+| Errors | `corpus` returns a typed `FormatError` (messages derived with `thiserror`); `ingest` uses **anyhow** with context ("reading X"), the WASM wrapper turns errors into text |
+| Command line | `ingest` parses its arguments with **bpaf** (combinators, no derive macros; no dependencies of its own) |
+| Test helpers | **tempfile** for the `ingest` tests' temporary folders, **expect-test** for the real-corpus snapshots (`UPDATE_EXPECT=1`) |
+| Download | `ingest` downloads the text with **ureq** (rustls, no default features; 21 crates), replacing a `curl` subprocess (2026-12-03): typed errors and no need for curl on the machine. Only `ingest` does IO |
 | Formatting | **rustfmt** and **Prettier**, both at 120 columns (like the Markdown limit); `npm run fmt` checks both first in `npm run check` and in CI, `npm run format` applies them. `index.html` is left to html-validate |
 | Dev machine | Windows; Rust, wasm-pack and Node.js installed |
 
 ## Architecture
 
-1. **`corpus` crate** (pure Rust, no IO, no dependencies): segmentation, tokenizer, `corpus.bin` format, index, trie,
-   stats, JSON.
+1. **`corpus` crate** (pure Rust, no IO; serde, serde_json, postcard, thiserror): segmentation, tokenizer, `corpus.bin`
+   format, index, trie, stats, JSON.
 2. **`ingest` CLI**: downloads the text once; segments it; writes the debug dump and `web/public/corpus.bin`. `stats
    WORD` and `complete PREFIX` read that same file.
 3. **`wasm` crate**: a `wasm-bindgen` wrapper around `corpus` (`Explorer`), loaded in a Web Worker.
@@ -172,12 +179,12 @@ claude/plan.md      this file
 
 ## Phase 3 — Index, trie, stats (done)
 
-- **`corpus.bin`** holds, in order:
+- **`corpus.bin`** (encoded with postcard) holds, in order:
   - a magic string and version number, then the edition
   - the source lines, joined
   - works and speakers
   - chunks: work, act, scene, speaker, kind, line delta, start, length, token count
-  - the vocabulary and the tokens (varints)
+  - the vocabulary and the tokens
 
   Loading re-tokenizes every chunk to check that the file matches the tokenizer. The file is 8.6 MB for the 1994 text,
   about 5 MB of which is the source lines.
@@ -365,7 +372,7 @@ that already exist in the info line.
 - When going public, maybe: a bundle-size check in CI that fails when the page's JS or the `.wasm` grows past a set
   limit (gzipped). When it fails, either find what grew (often a new import pulling in a large library: import less
   or load it on demand, as with Observable Plot) or raise the limit on purpose in the same PR, so growth is a reviewed
-  decision. For the `.wasm`, `opt-level = "s"` is the fallback. Today: 41 KB of JS and 110 KB of WASM, gzipped.
+  decision. For the `.wasm`, `opt-level = "s"` is the fallback. Today: 41 KB of JS and 115 KB of WASM, gzipped.
 - Optional: map the 1994 speaker abbreviations (`Ham` → HAMLET) using each play's Dramatis Personæ.
 - Optional: gzip `corpus.bin` for hosting (local dev serves it uncompressed).
 - Idea, maybe never: generalize the explorer to any text, e.g. other Project Gutenberg works such as the *Iliad* and

@@ -117,6 +117,11 @@ hides the problem.
   are only for binaries and tests.
 - Prefer `.get()` over indexing when an out-of-bounds index is possible.
 - Avoid lossy `as` numeric casts. Use `From`/`TryFrom`.
+- Serialize with serde: answers for the browser derive `Serialize` and go through `corpus::json::to_string` (floats
+  with `#[serde(serialize_with = "json::num")]`); `corpus.bin` is postcard. Changing a stored record in `binfmt.rs` or
+  the variant order of a stored enum changes the format: bump `VERSION` and rebuild with `npm run build:data`.
+- `ingest` parses its arguments with bpaf and returns `anyhow::Result` with context. Tests use `tempfile` for
+  temporary folders and `expect-test` for snapshots.
 
 ## Final report
 
