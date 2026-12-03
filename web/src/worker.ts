@@ -14,27 +14,24 @@ export interface Request {
 let explorer: Explorer | null = null;
 const queue: Request[] = [];
 
-/** Calls the Explorer method named in the request; every method returns JSON text. */
-function call(ex: Explorer, { method, args: a }: Request): string {
-  const str = (i: number) => a[i] as string;
-  const num = (i: number) => a[i] as number;
-  const bool = (i: number) => a[i] as boolean;
-  switch (method) {
-    case "summary":
-      return ex.summary();
-    case "complete":
-      return ex.complete(str(0), num(1), bool(2));
-    case "stats":
-      return ex.stats(str(0), bool(1));
-    case "kwic":
-      return ex.kwic(str(0), bool(1), num(2), num(3));
-    case "kwic_sample":
-      return ex.kwic_sample(str(0), bool(1), num(2));
-    case "trie_view":
-      return ex.trie_view(str(0), bool(1), num(2), num(3), num(4), num(5));
-    case "expand":
-      return ex.expand(num(0), bool(1), num(2), a[3] as number | null | undefined);
-  }
+const str = (a: unknown[], i: number) => a[i] as string;
+const num = (a: unknown[], i: number) => a[i] as number;
+const bool = (a: unknown[], i: number) => a[i] as boolean;
+
+/** Each method's call on the Explorer, from the request's arguments; every method returns JSON text. */
+const METHODS: Record<Method, (ex: Explorer, a: unknown[]) => string> = {
+  summary: (ex) => ex.summary(),
+  complete: (ex, a) => ex.complete(str(a, 0), num(a, 1), bool(a, 2)),
+  stats: (ex, a) => ex.stats(str(a, 0), bool(a, 1)),
+  kwic: (ex, a) => ex.kwic(str(a, 0), bool(a, 1), num(a, 2), num(a, 3)),
+  kwic_sample: (ex, a) => ex.kwic_sample(str(a, 0), bool(a, 1), num(a, 2)),
+  trie_view: (ex, a) => ex.trie_view(str(a, 0), bool(a, 1), num(a, 2), num(a, 3), num(a, 4), num(a, 5)),
+  expand: (ex, a) => ex.expand(num(a, 0), bool(a, 1), num(a, 2), a[3] as number | null | undefined),
+};
+
+/** Calls the Explorer method named in the request. */
+function call(ex: Explorer, { method, args }: Request): string {
+  return METHODS[method](ex, args);
 }
 
 function answer(req: Request): void {
