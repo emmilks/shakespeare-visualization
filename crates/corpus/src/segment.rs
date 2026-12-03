@@ -169,13 +169,7 @@ pub struct Segmented {
 pub fn segment(raw: &str) -> Segmented {
     let mut warnings = Vec::new();
     let raw = raw.trim_start_matches('\u{feff}');
-    let edition = if raw.contains("*** START OF") {
-        Edition::Modern
-    } else if raw.contains("<<THIS ELECTRONIC VERSION") {
-        Edition::WorldLibrary1994
-    } else {
-        Edition::Unknown
-    };
+    let edition = detect_edition(raw);
     let (body, line_offset) = strip_boilerplate(raw, edition, &mut warnings);
     let mut lines: Vec<String> = body.lines().map(|l| l.trim_end().to_string()).collect();
     blank_out_notices(&mut lines);
@@ -196,69 +190,7 @@ pub fn segment(raw: &str) -> Segmented {
 
     for (idx, ws) in starts.iter().enumerate() {
         let end = starts.get(idx + 1).map_or(out.lines.len(), |s| s.first_line);
-        let id = out.works.len() as u16;
-        let meta = works::lookup(&norm_title(&ws.title));
-        if meta.is_none() {
-            out.warnings.push(format!(
-                "No metadata for work \"{}\" (line {}); genre and year unknown. Add keys to works.rs.",
-                ws.title,
-                ws.title_line + 1
-            ));
-        }
-        let kind = meta.map(|m| m.kind).unwrap_or_else(|| {
-            if out.lines[ws.title_line..end].iter().any(|l| is_act_heading(l)) {
-                WorkKind::Play
-            } else {
-                WorkKind::Poem
-            }
-        });
-        let mut work = Work {
-            id,
-            title: ws.title.clone(),
-            short: meta.map_or_else(|| ws.title.clone(), |m| m.short.to_string()),
-            genre: meta.map_or(Genre::Unknown, |m| m.genre),
-            year: meta.map(|m| m.year),
-            kind,
-            first_line: ws.first_line as u32,
-            body_line: ws.title_line as u32 + 1,
-            end_line: end as u32,
-        };
-
-        let mut ctx = Ctx {
-            lines: &out.lines,
-            work: id,
-            chunks: &mut out.chunks,
-            speakers: &mut out.speakers,
-            speaker_ids: &mut speaker_ids,
-            warnings: &mut out.warnings,
-            review: &mut out.review,
-        };
-        // Year line (1994 edition) and title are headings.
-        for (i, line) in out.lines.iter().enumerate().take(ws.title_line + 1).skip(ws.first_line) {
-            let t = line.trim();
-            if !t.is_empty() {
-                ctx.push(0, 0, None, Kind::Heading, i, t);
-            }
-        }
-        let after_title = ws.title_line + 1;
-        match kind {
-            WorkKind::Play => {
-                let body_start = find_play_body(&out.lines, after_title, end, &ws.title, ctx.warnings);
-                work.body_line = body_start as u32;
-                for (i, line) in out.lines.iter().enumerate().take(body_start).skip(after_title) {
-                    let t = line.trim();
-                    if is_byline(t) {
-                        ctx.push(0, 0, None, Kind::Heading, i, t);
-                    } else if !t.is_empty() {
-                        ctx.push(0, 0, None, Kind::FrontMatter, i, t);
-                    }
-                }
-                let layout = Layout::detect(&out.lines[body_start..end]);
-                ctx.review.layouts.push((id, layout.describe()));
-                segment_play(&mut ctx, &layout, body_start, end);
-            }
-            WorkKind::Sonnets | WorkKind::Poem => segment_poem(&mut ctx, after_title, end),
-        }
+        let work = segment_work(&mut out, &mut speaker_ids, ws, end);
         out.works.push(work);
     }
 
@@ -266,6 +198,85 @@ pub fn segment(raw: &str) -> Segmented {
         out.warnings.push("No works found. Is this the Gutenberg eBook #100 text?".into());
     }
     out
+}
+
+fn detect_edition(raw: &str) -> Edition {
+    if raw.contains("*** START OF") {
+        Edition::Modern
+    } else if raw.contains("<<THIS ELECTRONIC VERSION") {
+        Edition::WorldLibrary1994
+    } else {
+        Edition::Unknown
+    }
+}
+
+/// Segments one work (lines `ws.first_line..end`) into `out`'s chunks and speakers.
+fn segment_work(
+    out: &mut Segmented,
+    speaker_ids: &mut HashMap<(u16, String), u32>,
+    ws: &WorkStart,
+    end: usize,
+) -> Work {
+    let id = out.works.len() as u16;
+    let mut work = new_work(&out.lines, ws, end, id, &mut out.warnings);
+    let mut ctx = Ctx {
+        lines: &out.lines,
+        work: id,
+        chunks: &mut out.chunks,
+        speakers: &mut out.speakers,
+        speaker_ids,
+        warnings: &mut out.warnings,
+        review: &mut out.review,
+    };
+    // Year line (1994 edition) and title are headings.
+    for (i, line) in out.lines.iter().enumerate().take(ws.title_line + 1).skip(ws.first_line) {
+        ctx.push(0, 0, None, Kind::Heading, i, line);
+    }
+    let after_title = ws.title_line + 1;
+    match work.kind {
+        WorkKind::Play => work.body_line = segment_play_work(&mut ctx, &ws.title, after_title, end) as u32,
+        WorkKind::Sonnets | WorkKind::Poem => segment_poem(&mut ctx, after_title, end),
+    }
+    work
+}
+
+/// The work's metadata from the works table; a work missing from it is a play if it has act headings.
+fn new_work(lines: &[String], ws: &WorkStart, end: usize, id: u16, warnings: &mut Vec<String>) -> Work {
+    let meta = works::lookup(&norm_title(&ws.title));
+    if meta.is_none() {
+        warnings.push(format!(
+            "No metadata for work \"{}\" (line {}); genre and year unknown. Add keys to works.rs.",
+            ws.title,
+            ws.title_line + 1
+        ));
+    }
+    let has_acts = || lines[ws.title_line..end].iter().any(|l| is_act_heading(l));
+    let guess = || if has_acts() { WorkKind::Play } else { WorkKind::Poem };
+    Work {
+        id,
+        title: ws.title.clone(),
+        short: meta.map_or_else(|| ws.title.clone(), |m| m.short.to_string()),
+        genre: meta.map_or(Genre::Unknown, |m| m.genre),
+        year: meta.map(|m| m.year),
+        kind: meta.map_or_else(guess, |m| m.kind),
+        first_line: ws.first_line as u32,
+        body_line: ws.title_line as u32 + 1,
+        end_line: end as u32,
+    }
+}
+
+/// Front matter (contents, Dramatis Personæ) up to the play's body, then the body. Returns where the body starts.
+fn segment_play_work(ctx: &mut Ctx, title: &str, after_title: usize, end: usize) -> usize {
+    let lines = ctx.lines;
+    let body_start = find_play_body(lines, after_title, end, title, ctx.warnings);
+    for (i, line) in lines.iter().enumerate().take(body_start).skip(after_title) {
+        let kind = if is_byline(line.trim()) { Kind::Heading } else { Kind::FrontMatter };
+        ctx.push(0, 0, None, kind, i, line);
+    }
+    let layout = Layout::detect(&lines[body_start..end]);
+    ctx.review.layouts.push((ctx.work, layout.describe()));
+    segment_play(ctx, &layout, body_start, end);
+    body_start
 }
 
 // ---------------------------------------------------------------------------
