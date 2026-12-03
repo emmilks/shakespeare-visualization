@@ -36,7 +36,7 @@
 //! `Laer.`, `1. Watch.`), and indentation differs between plays, so each play's
 //! layout is detected before it is segmented (see [`Layout`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::normalize::{norm_title, parse_number};
 use crate::works::{self, Genre, WorkKind};
@@ -340,80 +340,70 @@ struct WorkStart {
 
 fn locate_works(lines: &[String], warnings: &mut Vec<String>) -> Vec<WorkStart> {
     // Modern edition: titles from the book's table of contents.
-    if let Some((titles, body_from)) = read_book_contents(lines) {
-        let mut starts = Vec::new();
-        let mut from = body_from;
-        for title in titles {
-            let want = norm_title(&title);
-            match (from..lines.len()).find(|&i| preceded_by_blanks(lines, i, 1) && norm_title(&lines[i]) == want) {
-                Some(i) => {
-                    starts.push(WorkStart { first_line: i, title_line: i, title: lines[i].trim().to_string() });
-                    from = i + 1;
-                }
-                None => warnings.push(format!(
-                    "Title \"{title}\" is in the table of contents but was not found in the body."
-                )),
-            }
-        }
-        if !starts.is_empty() {
-            return starts;
-        }
+    if let Some(starts) = locate_by_contents(lines, warnings) {
+        return starts;
     }
-
     // 1994 edition: "YEAR / TITLE / by William Shakespeare".
     let by_byline = locate_by_byline(lines);
     if !by_byline.is_empty() {
         return by_byline;
     }
-
-    // Last resort: capitalized lines, preceded by blank lines, that match the metadata table.
     warnings.push("No table of contents or bylines found; locating works by their titles.".into());
-    let mut used = Vec::new();
+    locate_by_titles(lines)
+}
+
+/// Finds each title of the book's table of contents in the body, in order.
+fn locate_by_contents(lines: &[String], warnings: &mut Vec<String>) -> Option<Vec<WorkStart>> {
+    let (titles, mut from) = read_book_contents(lines)?;
     let mut starts = Vec::new();
-    for i in 0..lines.len() {
-        let t = lines[i].trim();
-        if t.is_empty() || t.ends_with('.') || t.chars().any(char::is_lowercase) || !preceded_by_blanks(lines, i, 2) {
+    for title in titles {
+        let want = norm_title(&title);
+        let found = (from..lines.len()).find(|&i| preceded_by_blanks(lines, i, 1) && norm_title(&lines[i]) == want);
+        let Some(i) = found else {
+            warnings.push(format!("Title \"{title}\" is in the table of contents but was not found in the body."));
             continue;
-        }
-        if let Some(meta) = works::lookup(&norm_title(t)) {
-            if !used.contains(&meta.short) {
-                used.push(meta.short);
-                starts.push(WorkStart { first_line: i, title_line: i, title: t.to_string() });
-            }
-        }
+        };
+        starts.push(WorkStart { first_line: i, title_line: i, title: lines[i].trim().to_string() });
+        from = i + 1;
     }
-    starts
+    (!starts.is_empty()).then_some(starts)
+}
+
+/// Last resort: capitalized lines, preceded by blank lines, that match the metadata table (first match per work).
+fn locate_by_titles(lines: &[String]) -> Vec<WorkStart> {
+    let mut used = HashSet::new();
+    (0..lines.len())
+        .filter(|&i| could_be_title(lines, i))
+        .filter_map(|i| Some((i, works::lookup(&norm_title(&lines[i]))?.short)))
+        .filter(|&(_, short)| used.insert(short))
+        .map(|(i, _)| WorkStart { first_line: i, title_line: i, title: lines[i].trim().to_string() })
+        .collect()
+}
+
+fn could_be_title(lines: &[String], i: usize) -> bool {
+    let t = lines[i].trim();
+    !(t.is_empty() || t.ends_with('.') || t.chars().any(char::is_lowercase)) && preceded_by_blanks(lines, i, 2)
+}
+
+/// The nearest non-blank line before line `i`.
+fn prev_nonblank(lines: &[String], i: usize) -> Option<usize> {
+    (0..i).rev().find(|&k| !lines[k].trim().is_empty())
 }
 
 /// Finds works whose title line is followed by "by William Shakespeare". Only
 /// titles that match the metadata table count, which skips the book's own title.
 fn locate_by_byline(lines: &[String]) -> Vec<WorkStart> {
-    let prev_nonblank = |mut i: usize| -> Option<usize> {
-        while i > 0 {
-            i -= 1;
-            if !lines[i].trim().is_empty() {
-                return Some(i);
-            }
-        }
-        None
-    };
-    let mut starts = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
-        if !is_byline(line.trim()) {
-            continue;
-        }
-        let Some(title_line) = prev_nonblank(i) else { continue };
-        let title = lines[title_line].trim();
-        if works::lookup(&norm_title(title)).is_none() {
-            continue;
-        }
-        let first_line = match prev_nonblank(title_line) {
-            Some(y) if is_year_line(lines[y].trim()) => y,
-            _ => title_line,
-        };
-        starts.push(WorkStart { first_line, title_line, title: title.to_string() });
-    }
-    starts
+    let bylines = lines.iter().enumerate().filter(|(_, l)| is_byline(l.trim()));
+    bylines.filter_map(|(i, _)| work_before_byline(lines, i)).collect()
+}
+
+/// The work whose byline is line `i`: its title, and the year line above it if there is one.
+fn work_before_byline(lines: &[String], i: usize) -> Option<WorkStart> {
+    let title_line = prev_nonblank(lines, i)?;
+    let title = lines[title_line].trim();
+    works::lookup(&norm_title(title))?;
+    let year = prev_nonblank(lines, title_line).filter(|&y| is_year_line(lines[y].trim()));
+    Some(WorkStart { first_line: year.unwrap_or(title_line), title_line, title: title.to_string() })
 }
 
 /// A title line is non-blank and preceded by at least `n` blank lines (or the start of text).
@@ -426,15 +416,10 @@ fn preceded_by_blanks(lines: &[String], i: usize, n: usize) -> bool {
 fn read_book_contents(lines: &[String]) -> Option<(Vec<String>, usize)> {
     let contents = lines.iter().position(|l| l.trim().eq_ignore_ascii_case("contents"))?;
     let mut titles: Vec<String> = Vec::new();
-    for (i, line) in lines.iter().enumerate().skip(contents + 1) {
-        let t = line.trim();
-        if t.is_empty() {
-            continue;
-        }
-        if let Some(first) = titles.first() {
-            if norm_title(t) == norm_title(first) {
-                return Some((titles, i));
-            }
+    let entries = lines.iter().map(|l| l.trim()).enumerate().skip(contents + 1).filter(|(_, t)| !t.is_empty());
+    for (i, t) in entries {
+        if titles.first().is_some_and(|first| norm_title(t) == norm_title(first)) {
+            return Some((titles, i));
         }
         titles.push(t.to_string());
         if titles.len() > 80 {
