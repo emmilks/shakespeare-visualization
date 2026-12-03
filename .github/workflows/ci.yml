@@ -27,7 +27,7 @@ env:
 
 jobs:
   lint:
-    name: Lint (actionlint, clippy, ESLint, html-validate, Biome, markdownlint)
+    name: Lint (formatting, actionlint, clippy, ESLint, html-validate, Biome, markdownlint)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -57,6 +57,9 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - run: npm ci
+
+      - name: Formatting (rustfmt)
+        run: npm run fmt
 
       - name: Clippy (native and wasm32, warnings are errors)
         run: npm run lint:rust

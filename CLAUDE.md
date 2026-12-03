@@ -26,7 +26,9 @@ The project, its decisions and its history are in `claude/plan.md`; read it firs
 
 Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through these steps before it is done:
 
-1. **Lint and fix.** Run every linter and fix what it reports:
+1. **Format, lint and fix.** Format the code, then run every linter and fix what it reports:
+   - Formatting: `npm run format` formats the code; `npm run fmt` checks it and is the first step of the check.
+     `fmt:rust` is `cargo fmt --all --check` (`rustfmt.toml`: 120 columns).
    - Rust: `npm run lint:rust` (clippy on the workspace with all targets, plus the `shakespeare-wasm` crate for
      `wasm32-unknown-unknown`; warnings are errors).
    - `npm run lint` runs the web and repo linters:

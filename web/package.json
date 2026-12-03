@@ -13,6 +13,9 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:rust": "cargo test --workspace && wasm-pack test --node ../crates/wasm",
+    "fmt": "npm run fmt:rust",
+    "fmt:rust": "cargo fmt --all --check",
+    "format": "cargo fmt --all",
     "lint": "npm run lint:ts && npm run lint:html && npm run lint:css && npm run lint:md && npm run lint:actions",
     "lint:ts": "eslint .",
     "lint:html": "html-validate index.html",
@@ -23,7 +26,7 @@
     "crap:rust": "node scripts/crap-rust.mjs",
     "crap:ts": "node scripts/crap-ts.mjs",
     "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings && cargo clippy -p shakespeare-wasm --all-targets --target wasm32-unknown-unknown -- -D warnings",
-    "check": "npm run lint:rust && npm run lint && npm run test:rust && npm run build:wasm && npm test && npm run crap && npm run build && npm run test:e2e"
+    "check": "npm run fmt && npm run lint:rust && npm run lint && npm run test:rust && npm run build:wasm && npm test && npm run crap && npm run build && npm run test:e2e"
   },
   "dependencies": {
     "@observablehq/plot": "^0.6.17",
