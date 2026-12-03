@@ -8,7 +8,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   // Generated or built output.
-  { ignores: ["dist/", "src/wasm/", "test-results/", "playwright-report/"] },
+  { ignores: ["dist/", "src/wasm/", "test-results/", "playwright-report/", "coverage/"] },
   js.configs.recommended,
   tseslint.configs.recommended,
   {
@@ -23,8 +23,8 @@ export default tseslint.config(
     },
   },
   {
-    // Config files and the Playwright runner run in Node.
-    files: ["*.config.ts", "*.config.js", "e2e/**/*.ts"],
+    // Config files, scripts and the Playwright runner run in Node.
+    files: ["*.config.ts", "*.config.js", "e2e/**/*.ts", "scripts/**/*.mjs"],
     languageOptions: { globals: { ...globals.node } },
   },
 );

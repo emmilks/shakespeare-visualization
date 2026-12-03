@@ -3,6 +3,6 @@
 # any new clippy warnings in the same change).
 [toolchain]
 channel = "1.100.0"
-components = ["clippy", "rustfmt"]
+components = ["clippy", "rustfmt", "llvm-tools-preview"]
 targets = ["wasm32-unknown-unknown"]
 profile = "minimal"

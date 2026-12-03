@@ -19,6 +19,9 @@
     "lint:css": "biome lint",
     "lint:md": "cd .. && markdownlint-cli2",
     "lint:actions": "cd .. && actionlint",
+    "crap": "npm run crap:rust && npm run crap:ts",
+    "crap:rust": "node scripts/crap-rust.mjs",
+    "crap:ts": "node scripts/crap-ts.mjs",
     "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings && cargo clippy -p shakespeare-wasm --all-targets --target wasm32-unknown-unknown -- -D warnings",
     "check": "npm run lint:rust && npm run lint && npm run test:rust && npm run build:wasm && npm test && npm run build && npm run test:e2e"
   },
@@ -31,6 +34,8 @@
     "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.65.1",
     "@types/d3": "^7.4.3",
+    "@vitest/coverage-v8": "^4.1.12",
+    "crap4ts": "^1.0.1",
     "eslint": "^9.39.5",
     "globals": "^16.5.0",
     "html-validate": "^10.17.1",
