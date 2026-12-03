@@ -123,6 +123,7 @@ Things to know:
 | WASM boundary | Query functions return **JSON strings** (parsed with `JSON.parse`), not serde-wasm-bindgen objects |
 | Schema checks | **Zod** (`zod/mini`, for size): the worker checks requests, the API client checks every message and answer; the TypeScript types in `types.ts` are derived from the schemas |
 | Errors | `corpus` returns a typed `FormatError` (hand-written, no `thiserror`, to stay dependency-free); `ingest` and the WASM wrapper turn errors into text at their edges |
+| Formatting | **rustfmt** and **Prettier**, both at 120 columns (like the Markdown limit); `npm run fmt` checks both first in `npm run check` and in CI, `npm run format` applies them. `index.html` is left to html-validate |
 | Dev machine | Windows; Rust, wasm-pack and Node.js installed |
 
 ## Architecture
@@ -356,9 +357,6 @@ that already exist in the info line.
   limit (gzipped). When it fails, either find what grew (often a new import pulling in a large library: import less
   or load it on demand, as with Observable Plot) or raise the limit on purpose in the same PR, so growth is a reviewed
   decision. For the `.wasm`, `opt-level = "s"` is the fallback. Today: 41 KB of JS and 110 KB of WASM, gzipped.
-- Add formatters to the check (asked for 2026-12-03, deferred): rustfmt for Rust (`cargo fmt --check`; the code has
-  never been formatted with it, about 286 places differ, so first one formatting-only commit) and Prettier for the web
-  code. Both go into `npm run check` and CI.
 - Optional: map the 1994 speaker abbreviations (`Ham` → HAMLET) using each play's Dramatis Personæ.
 - Optional: gzip `corpus.bin` for hosting (local dev serves it uncompressed).
 - Idea, maybe never: generalize the explorer to any text, e.g. other Project Gutenberg works such as the *Iliad* and
