@@ -19,86 +19,84 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+use bpaf::{construct, long, positional, OptionParser, ParseFailure, Parser};
 use corpus::{Corpus, Index};
-
-const USAGE: &str = "\
-Usage:
-  cargo run -p ingest [-- --refresh] [--input PATH] [--no-dump]
-  cargo run -p ingest -- stats WORD [--stage] [--json] [--kwic N]
-  cargo run -p ingest -- complete PREFIX [--stage]
-
-  (use --release for speed: cargo run --release -p ingest -- stats love)";
 
 #[derive(Debug, PartialEq)]
 enum Command {
-    Help,
-    Build { refresh: bool, input: Option<PathBuf>, dump: bool },
+    /// Help (or the version) was asked for: the text to print.
+    Help(String),
+    Build {
+        refresh: bool,
+        input: Option<PathBuf>,
+        dump: bool,
+    },
     Stats(stats_cmd::StatsArgs),
-    Complete { prefix: String, stage: bool },
+    Complete {
+        prefix: String,
+        stage: bool,
+    },
 }
 
-/// The command-line arguments after the program name.
-struct Args<'a>(&'a [String]);
+fn stage() -> impl Parser<bool> {
+    long("stage").help("Also count speaker names and stage directions").switch()
+}
 
-impl Args<'_> {
-    fn flag(&self, name: &str) -> bool {
-        self.0.iter().any(|a| a == name)
-    }
+/// `stats WORD [--stage] [--json] [--kwic N]`
+fn stats_command() -> impl Parser<Command> {
+    let stage = stage();
+    let json = long("json").help("Print JSON instead of text").switch();
+    let kwic = long("kwic").help("How many concordance lines to show").argument::<usize>("N").fallback(10);
+    let query = positional::<String>("WORD").help("A word or prefix (ending in -)");
+    construct!(stage, json, kwic, query)
+        .map(|(stage, json, kwic, query)| Command::Stats(stats_cmd::StatsArgs { query, stage, json, kwic }))
+        .to_options()
+        .descr("Dashboard numbers for a word or prefix, from corpus.bin")
+        .command("stats")
+}
 
-    /// The argument after option `name`, if the option is given.
-    fn value(&self, name: &str) -> Result<Option<String>, String> {
-        let Some(i) = self.0.iter().position(|a| a == name) else { return Ok(None) };
-        self.0.get(i + 1).cloned().map(Some).ok_or(format!("{name} needs a value"))
-    }
+/// `complete [PREFIX] [--stage]`
+fn complete_command() -> impl Parser<Command> {
+    let stage = stage();
+    let prefix = positional::<String>("PREFIX").help("The start of a word (none: the most frequent words)");
+    let prefix = prefix.fallback(String::new());
+    construct!(stage, prefix)
+        .map(|(stage, prefix)| Command::Complete { prefix, stage })
+        .to_options()
+        .descr("The most frequent words starting with PREFIX")
+        .command("complete")
+}
 
-    /// The `n`-th argument that is neither an option nor the value of one of `takes_value`.
-    fn positional(&self, n: usize, takes_value: &[&str]) -> Option<String> {
-        let is_value = |i: usize| i > 0 && takes_value.contains(&self.0[i - 1].as_str());
-        let mut kept = self.0.iter().enumerate().filter(|&(i, a)| !a.starts_with("--") && !is_value(i));
-        kept.nth(n).map(|(_, a)| a.clone())
-    }
+/// No command: `[--refresh] [--input PATH] [--no-dump]`
+fn build_command() -> impl Parser<Command> {
+    let refresh = long("refresh").help("Download the text again even if it is there").switch();
+    let input = long("input").help("Read this text instead of data/raw/pg100.txt").argument::<PathBuf>("PATH");
+    let input = input.optional();
+    let no_dump = long("no-dump").help("Don't write the debug dump to data/debug/").switch();
+    construct!(refresh, input, no_dump).map(|(refresh, input, no_dump)| Command::Build {
+        refresh,
+        input,
+        dump: !no_dump,
+    })
+}
 
-    /// Fails on an option not in `allowed`.
-    fn known(&self, allowed: &[&str]) -> Result<(), String> {
-        match self.0.iter().find(|a| a.starts_with("--") && !allowed.contains(&a.as_str())) {
-            Some(bad) => Err(format!("unknown option {bad}\n\n{USAGE}")),
-            None => Ok(()),
-        }
-    }
-
-    fn stats(&self) -> Result<Command, String> {
-        self.known(&["--stage", "--json", "--kwic"])?;
-        let query = self.positional(1, &["--kwic"]).ok_or(format!("stats needs a word\n\n{USAGE}"))?;
-        let kwic = match self.value("--kwic")? {
-            Some(v) => v.parse().map_err(|_| format!("--kwic needs a number, got {v}"))?,
-            None => 10,
-        };
-        Ok(Command::Stats(stats_cmd::StatsArgs { query, stage: self.flag("--stage"), json: self.flag("--json"), kwic }))
-    }
-
-    fn complete(&self) -> Result<Command, String> {
-        self.known(&["--stage"])?;
-        let prefix = self.positional(1, &[]).unwrap_or_default();
-        Ok(Command::Complete { prefix, stage: self.flag("--stage") })
-    }
-
-    fn build(&self) -> Result<Command, String> {
-        self.known(&["--refresh", "--no-dump", "--input"])?;
-        let input = self.value("--input")?.map(PathBuf::from);
-        Ok(Command::Build { refresh: self.flag("--refresh"), input, dump: !self.flag("--no-dump") })
-    }
+/// The whole command line: `stats`, `complete`, or (with no command) build the corpus.
+fn parser() -> OptionParser<Command> {
+    let stats = stats_command();
+    let complete = complete_command();
+    let build = build_command();
+    construct!([stats, complete, build])
+        .to_options()
+        .descr("Build the Shakespeare corpus (no command) or query it from the terminal.")
+        .footer("Use --release for speed: cargo run --release -p ingest -- stats love")
 }
 
 fn parse_args(args: &[String]) -> Result<Command, String> {
-    let args = Args(args);
-    if args.flag("-h") || args.flag("--help") {
-        return Ok(Command::Help);
-    }
-    match args.0.first().map(String::as_str) {
-        Some("stats") => args.stats(),
-        Some("complete") => args.complete(),
-        Some(other) if !other.starts_with("--") => Err(format!("unknown command {other}\n\n{USAGE}")),
-        _ => args.build(),
+    match parser().run_inner(args) {
+        Ok(command) => Ok(command),
+        Err(ParseFailure::Stdout(doc, full)) => Ok(Command::Help(doc.monochrome(full))),
+        Err(ParseFailure::Completion(text)) => Ok(Command::Help(text)),
+        Err(ParseFailure::Stderr(doc)) => Err(doc.monochrome(false)),
     }
 }
 
@@ -126,7 +124,7 @@ fn main() -> ExitCode {
 /// Runs the command in `args` with `root` as the repo root (data/ and web/public/ live there).
 fn run(root: &Path, args: &[String]) -> Result<(), String> {
     match parse_args(args)? {
-        Command::Help => println!("{USAGE}"),
+        Command::Help(text) => println!("{text}"),
         Command::Build { refresh, input, dump } => build(root, refresh, input, dump)?,
         Command::Stats(a) => println!("{}", stats_cmd::run_stats(&load_index(root)?, &a)),
         Command::Complete { prefix, stage } => {
@@ -257,20 +255,20 @@ mod tests {
         assert_eq!(parse("stats --kwic 3 love --stage --json"), Ok(stats("love", true, true, 3)));
         assert_eq!(parse("complete lov --stage"), Ok(Command::Complete { prefix: "lov".into(), stage: true }));
         assert_eq!(parse("complete"), Ok(Command::Complete { prefix: String::new(), stage: false }));
-        assert_eq!(parse("stats love -h"), Ok(Command::Help));
-        assert_eq!(parse("--help"), Ok(Command::Help));
+        assert!(matches!(parse("stats love -h"), Ok(Command::Help(h)) if h.contains("Usage: stats")));
+        assert!(matches!(parse("--help"), Ok(Command::Help(h)) if h.contains("--no-dump") && h.contains("complete")));
     }
 
     #[test]
     fn rejects_bad_arguments() {
         let err = |s: &str| parse(s).unwrap_err();
-        assert!(err("stats").starts_with("stats needs a word"));
-        assert_eq!(err("stats love --kwic"), "--kwic needs a value");
-        assert_eq!(err("stats love --kwic x"), "--kwic needs a number, got x");
-        assert!(err("bogus").starts_with("unknown command bogus"));
-        assert!(err("--bogus").starts_with("unknown option --bogus"));
-        assert!(err("complete a --json").starts_with("unknown option --json"));
-        assert_eq!(err("--input"), "--input needs a value");
+        assert_eq!(err("stats"), "expected `WORD`, pass `--help` for usage information");
+        assert_eq!(err("stats love --kwic"), "`--kwic` requires an argument `N`");
+        assert_eq!(err("stats love --kwic x"), "couldn't parse `x`: invalid digit found in string");
+        assert_eq!(err("bogus"), "`bogus` is not expected in this context");
+        assert_eq!(err("--bogus"), "`--bogus` is not expected in this context");
+        assert_eq!(err("complete a --json"), "`--json` is not expected in this context");
+        assert_eq!(err("--input"), "`--input` requires an argument `PATH`");
     }
 
     #[test]

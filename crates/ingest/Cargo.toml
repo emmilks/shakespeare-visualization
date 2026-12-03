@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+bpaf = "0.9.29"
 corpus = { path = "../corpus" }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 
