@@ -3,18 +3,20 @@
 ## Handoff: where to pick up
 
 **Phases 1–8 are done.** Phase 8 (2026-12-01) replaced the crowded Phase 6 dashboard with one summary line, "Often near"
-chips, five sample lines, the top 10 works and a closed "More statistics" area (see the Phase 8 section). On
-2026-12-02 CRAP analysis joined the change process and CI: first with a limit of 15 (by refactoring alone), then 8 or
-less, reached by adding unit tests for the code no test reached (the `ingest` CLI, the page, dashboard, chart drawing,
-worker and API client) and folding the tiny helpers of the first round back into normal-sized functions. What remains
-is in "Later": switching to the modern edition before publishing, a deploy job (and maybe a bundle-size check) when
-going public, optional speaker-name mapping and gzipped `corpus.bin`, and the "maybe never" idea of generalizing to
-other texts.
+chips, five sample lines, the top 10 works and a closed "More statistics" area (see the Phase 8 section). On 2026-12-02
+CRAP analysis joined the change process and CI: first with a limit of 15 (by refactoring alone), then 8 or less, reached
+by adding unit tests for the code no test reached (the `ingest` CLI, the page, dashboard, chart drawing, worker and API
+client) and folding the tiny helpers of the first round back into normal-sized functions. On 2026-12-03 the code was
+brought in line with the rules in `CLAUDE.md`: no non-null assertions or casts in the web code, Zod schemas (`zod/mini`)
+checking everything that crosses the worker boundary, no discarded `Result`s, a typed `FormatError` for `corpus.bin`,
+and checked conversions instead of truncating `as` casts. What remains is in "Later": switching to the modern edition
+before publishing, a deploy job (and maybe a bundle-size check) when going public, optional speaker-name mapping and
+gzipped `corpus.bin`, and the "maybe never" idea of generalizing to other texts.
 
 ### Change process
 
 The change process (linters, tests, CRAP ≤ 8, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 102 Rust (incl. 21 for `ingest`), 6 WASM, 68 Vitest, 2 Playwright; update them
+repo root. Current test counts: 107 Rust (incl. 23 for `ingest`), 6 WASM, 72 Vitest, 2 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -59,9 +61,10 @@ Things to know:
 - **Snapshots** (`crates/corpus/tests/snapshots/*.txt`: love, self-, exeunt with and without stage text) depend on the
   edition and on `view.rs`. After an intended change, run `UPDATE_SNAPSHOTS=1 cargo test -p corpus --test real_corpus`
   and review the diff. The real-corpus tests print "skipped" and pass when `corpus.bin` is missing.
-- **Bundle**: the page (trie + dashboard, plain HTML) is 91 KB of JS (33 KB gzipped); Observable Plot lives only in the
+- **Bundle**: the page (trie + dashboard, plain HTML) is 118 KB of JS (41 KB gzipped; 8 KB of that is `zod/mini`, which
+  replaced full `zod` because that one alone doubled the page's JS); Observable Plot lives only in the
   `more-stats` chunk (244 KB, 83 KB gzipped), loaded the first time "More statistics" is opened (its open state is
-  remembered for the session in `sessionStorage`); the `.wasm` is 234 KB (106 KB gzipped). Switching to modular d3
+  remembered for the session in `sessionStorage`); the `.wasm` is 243 KB (110 KB gzipped). Switching to modular d3
   imports was not done: d3 is already tree-shaken (`sideEffects: false`) and most of the weight is Plot itself.
 - **Accessibility**: "Trie as text" in the legend row (`describeView` in `trie-chart.ts`; it is also the SVG's
   `aria-describedby`): path, word count, top continuations, nearest neighboring branches. Trie nodes are in pre-order in
@@ -92,6 +95,10 @@ Things to know:
   30 Vitest, 2 Playwright tests.
 - CRAP (2026-12-02): every function scores 8 or less; 102 Rust (incl. 21 for `ingest`), 6 WASM, 68 Vitest, 2
   Playwright tests.
+- CLAUDE.md rules (2026-12-03): the code follows them; 107 Rust (incl. 23 for `ingest`), 6 WASM, 72 Vitest, 2
+  Playwright tests. Left on purpose: four float-to-integer casts that round deliberately (`index.rs` Zipf sampling,
+  `stats.rs` position bin and collocate total, `json.rs`), since Rust has no `From`/`TryFrom` from floats, and
+  indexing by ids that are valid by construction (input from outside already uses `.get()` or range checks).
 - Next: see "Later" (modern edition before publishing, deploy job when going public).
 
 ## Decisions so far
@@ -114,6 +121,8 @@ Things to know:
 | Speaker names | Kept as the edition writes them (the 1994 edition abbreviates some: `Ham`, `Rom`, `Jul`); mapping them to full names is an optional follow-up |
 | Serialization | **Hand-rolled `corpus.bin`** (varints; no serde) and a tiny JSON writer, so the `corpus` crate has zero dependencies and the WASM stays small |
 | WASM boundary | Query functions return **JSON strings** (parsed with `JSON.parse`), not serde-wasm-bindgen objects |
+| Schema checks | **Zod** (`zod/mini`, for size): the worker checks requests, the API client checks every message and answer; the TypeScript types in `types.ts` are derived from the schemas |
+| Errors | `corpus` returns a typed `FormatError` (hand-written, no `thiserror`, to stay dependency-free); `ingest` and the WASM wrapper turn errors into text at their edges |
 | Dev machine | Windows; Rust, wasm-pack and Node.js installed |
 
 ## Architecture
@@ -346,7 +355,10 @@ that already exist in the info line.
 - When going public, maybe: a bundle-size check in CI that fails when the page's JS or the `.wasm` grows past a set
   limit (gzipped). When it fails, either find what grew (often a new import pulling in a large library: import less
   or load it on demand, as with Observable Plot) or raise the limit on purpose in the same PR, so growth is a reviewed
-  decision. For the `.wasm`, `opt-level = "s"` is the fallback. Today: 33 KB of JS and 106 KB of WASM, gzipped.
+  decision. For the `.wasm`, `opt-level = "s"` is the fallback. Today: 41 KB of JS and 110 KB of WASM, gzipped.
+- Add formatters to the check (asked for 2026-12-03, deferred): rustfmt for Rust (`cargo fmt --check`; the code has
+  never been formatted with it, about 286 places differ, so first one formatting-only commit) and Prettier for the web
+  code. Both go into `npm run check` and CI.
 - Optional: map the 1994 speaker abbreviations (`Ham` → HAMLET) using each play's Dramatis Personæ.
 - Optional: gzip `corpus.bin` for hosting (local dev serves it uncompressed).
 - Idea, maybe never: generalize the explorer to any text, e.g. other Project Gutenberg works such as the *Iliad* and
