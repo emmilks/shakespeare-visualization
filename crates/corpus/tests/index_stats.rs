@@ -81,8 +81,7 @@ fn word_stats_are_consistent() {
             assert_eq!(s.distinct_words, 1);
             assert!(s.first.is_some() && s.last.is_some());
             assert!(s.first.as_ref().unwrap().line_number <= s.last.as_ref().unwrap().line_number);
-            let in_plays: u64 =
-                s.by_work.iter().filter(|w| ix.is_play(w.work as usize)).map(|w| w.count).sum();
+            let in_plays: u64 = s.by_work.iter().filter(|w| ix.is_play(w.work as usize)).map(|w| w.count).sum();
             assert_eq!(s.position_histogram.iter().sum::<u64>(), in_plays);
             assert!(s.position_histogram.len() == stats::POSITION_BINS);
         }

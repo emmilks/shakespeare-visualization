@@ -1,7 +1,6 @@
 //! `cargo run -p ingest -- stats WORD` and `complete PREFIX`: print what the
 //! dashboard will show, computed from `corpus.bin` exactly as the browser will.
 
-
 use corpus::stats::{self, Location, Resolved, SpeakerCount, Stats};
 use corpus::Index;
 
@@ -140,14 +139,23 @@ fn heading(o: &mut String, ix: &Index, s: &Stats) {
         "spoken text only (add --stage to include speaker names and stage directions)"
     };
     o.push_str(&format!("\"{}\" — {what} · {mode}\n", s.query));
-    o.push_str(&format!("Corpus: {} ({} counted words)\n\n", ix.corpus.seg.edition.as_str(), thousands(s.corpus_tokens)));
+    o.push_str(&format!(
+        "Corpus: {} ({} counted words)\n\n",
+        ix.corpus.seg.edition.as_str(),
+        thousands(s.corpus_tokens)
+    ));
 }
 
 /// Occurrences, spread across works, and the first and last occurrence.
 fn overview(o: &mut String, ix: &Index, s: &Stats) {
     o.push_str(&format!("  Occurrences   {}  ({:.1} per million words", thousands(s.frequency), s.per_million));
     if let (Some(r), Some(p)) = (s.rank, s.top_percent) {
-        o.push_str(&format!("; rank {} of {}, top {:.2}%", thousands(u64::from(r)), thousands(u64::from(s.vocab_size)), p));
+        o.push_str(&format!(
+            "; rank {} of {}, top {:.2}%",
+            thousands(u64::from(r)),
+            thousands(u64::from(s.vocab_size)),
+            p
+        ));
     }
     o.push_str(")\n");
     o.push_str(&format!(
@@ -173,7 +181,13 @@ fn overview(o: &mut String, ix: &Index, s: &Stats) {
 fn trie_facts(o: &mut String, s: &Stats) {
     let t = &s.trie;
     o.push_str("\nTRIE\n");
-    o.push_str(&format!("  Depth {} · {} words start with \"{}\" · {} extend it\n", t.depth, thousands(u64::from(t.words_with_prefix)), s.query, thousands(u64::from(t.extensions))));
+    o.push_str(&format!(
+        "  Depth {} · {} words start with \"{}\" · {} extend it\n",
+        t.depth,
+        thousands(u64::from(t.words_with_prefix)),
+        s.query,
+        thousands(u64::from(t.extensions))
+    ));
     o.push_str(&format!(
         "  Longest extension: {} · {} sibling branches · {:.1}% of occurrences under its parent prefix\n",
         t.longest_extension.as_deref().unwrap_or("—"),
@@ -220,7 +234,13 @@ fn speakers_and_collocates(o: &mut String, s: &Stats) {
 
     o.push_str(&format!("\nCOLLOCATES (within {} words, log-likelihood; function words left out)\n", stats::WINDOW));
     for c in s.collocates.iter().take(15) {
-        o.push_str(&format!("  {:<16} together {:>5} of {:>7}   G² {:>8.1}\n", c.word, thousands(c.together), thousands(c.total), c.ll));
+        o.push_str(&format!(
+            "  {:<16} together {:>5} of {:>7}   G² {:>8.1}\n",
+            c.word,
+            thousands(c.together),
+            thousands(c.total),
+            c.ll
+        ));
     }
     let all: Vec<&str> = s.collocates_all.iter().take(10).map(|c| c.word.as_str()).collect();
     o.push_str(&format!("  (with function words: {})\n", all.join(", ")));
@@ -240,7 +260,13 @@ fn concordance(o: &mut String, ix: &Index, kw: &stats::Kwic) {
         let keep = chars.len().saturating_sub(40);
         let left: String = chars[keep..].iter().collect();
         let left = if keep > 0 { format!("…{left}") } else { left };
-        o.push_str(&format!("  {:>41}[{}]{:<41}  {}\n", left, e.matched, truncate(&e.after, 41), place(ix, &e.location)));
+        o.push_str(&format!(
+            "  {:>41}[{}]{:<41}  {}\n",
+            left,
+            e.matched,
+            truncate(&e.after, 41),
+            place(ix, &e.location)
+        ));
     }
 }
 
@@ -258,7 +284,16 @@ mod tests {
         let ix = fixture_index();
         let out = stats_text(&ix, "love", false);
         assert!(out.starts_with("\"love\" — word · spoken text only"), "{out}");
-        for section in ["Occurrences", "TRIE", "BY GENRE", "BY WORK", "TOP SPEAKERS", "COLLOCATES", "POSITION WITHIN PLAYS", "CONCORDANCE"] {
+        for section in [
+            "Occurrences",
+            "TRIE",
+            "BY GENRE",
+            "BY WORK",
+            "TOP SPEAKERS",
+            "COLLOCATES",
+            "POSITION WITHIN PLAYS",
+            "CONCORDANCE",
+        ] {
             assert!(out.contains(section), "missing {section}");
         }
         assert!(out.contains("[love]"), "the match is marked in the concordance");

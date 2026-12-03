@@ -20,8 +20,8 @@
 //! not stored separately: it is the slice `start..start+length` of its line.
 //! Everything derived (postings, trie, counts) is rebuilt on load by [`crate::Index`].
 
-use crate::ids::{to_u16, to_u32};
 use crate::corpus::Corpus;
+use crate::ids::{to_u16, to_u32};
 use crate::segment::{Chunk, Edition, Kind, Review, Segmented, Speaker, Work};
 use crate::tokenize::tokenize_spans;
 use crate::works::{Genre, WorkKind};
@@ -42,10 +42,16 @@ pub enum FormatError {
     ImplausibleLength,
     BadUtf8(std::str::Utf8Error),
     /// A one-byte enum code (`what`: kind, genre, work kind, edition) that isn't defined.
-    BadCode { what: &'static str, code: u8 },
+    BadCode {
+        what: &'static str,
+        code: u8,
+    },
     /// A number too large for its field (the message names the field).
     BadField(&'static str),
-    LineCount { expected: usize, found: usize },
+    LineCount {
+        expected: usize,
+        found: usize,
+    },
     UnknownWord,
     TrailingBytes,
     ChunkTokenCounts,
@@ -62,7 +68,9 @@ impl std::fmt::Display for FormatError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             FormatError::NotCorpusBin => write!(f, "not a corpus.bin file (bad magic)"),
-            FormatError::Version(v) => write!(f, "corpus.bin version {v}, expected {VERSION}; rerun `cargo run -p ingest`"),
+            FormatError::Version(v) => {
+                write!(f, "corpus.bin version {v}, expected {VERSION}; rerun `cargo run -p ingest`")
+            }
             FormatError::Truncated => write!(f, "corpus.bin is truncated"),
             FormatError::VarintTooLong => write!(f, "corpus.bin: varint too long"),
             FormatError::ValueOutOfRange => write!(f, "corpus.bin: value out of range"),
@@ -70,7 +78,9 @@ impl std::fmt::Display for FormatError {
             FormatError::BadUtf8(e) => write!(f, "corpus.bin: bad UTF-8: {e}"),
             FormatError::BadCode { what, code } => write!(f, "bad {what} {code}"),
             FormatError::BadField(what) => write!(f, "{what}"),
-            FormatError::LineCount { expected, found } => write!(f, "corpus.bin: expected {expected} lines, found {found}"),
+            FormatError::LineCount { expected, found } => {
+                write!(f, "corpus.bin: expected {expected} lines, found {found}")
+            }
             FormatError::UnknownWord => write!(f, "corpus.bin: token refers to an unknown word"),
             FormatError::TrailingBytes => write!(f, "corpus.bin: unexpected trailing bytes"),
             FormatError::ChunkTokenCounts => write!(f, "corpus.bin: chunk token counts do not match the token list"),
@@ -381,7 +391,8 @@ impl<'a> Reader<'a> {
         let works = self.list(Reader::work)?;
         let speakers = self.list(Reader::speaker)?;
         let mut line = 0;
-        let (chunks, stored): (Vec<Chunk>, Vec<StoredChunk>) = self.list(|r, _| r.chunk(&mut line))?.into_iter().unzip();
+        let (chunks, stored): (Vec<Chunk>, Vec<StoredChunk>) =
+            self.list(|r, _| r.chunk(&mut line))?.into_iter().unzip();
         let seg = Segmented {
             edition,
             lines,
@@ -398,7 +409,8 @@ impl<'a> Reader<'a> {
     fn lines(&mut self) -> Result<Vec<String>> {
         let n_lines = self.len()?;
         let joined = self.str()?;
-        let lines: Vec<String> = if n_lines == 0 { Vec::new() } else { joined.split('\n').map(str::to_string).collect() };
+        let lines: Vec<String> =
+            if n_lines == 0 { Vec::new() } else { joined.split('\n').map(str::to_string).collect() };
         if lines.len() != n_lines {
             return Err(FormatError::LineCount { expected: n_lines, found: lines.len() });
         }
@@ -512,7 +524,10 @@ mod tests {
         assert_eq!(error(&[MAGIC, &[2]].concat()), FormatError::Version(2));
         assert_eq!(error(&file(&[])), FormatError::Truncated);
         assert_eq!(error(&file(&[9])), FormatError::BadCode { what: "edition", code: 9 });
-        assert_eq!(error(&file(&[1, 0, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])), FormatError::VarintTooLong);
+        assert_eq!(
+            error(&file(&[1, 0, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])),
+            FormatError::VarintTooLong
+        );
         // Edition, line offset, one line of one byte that isn't UTF-8.
         let utf8 = error(&file(&[1, 0, 1, 1, 0xff]));
         assert!(matches!(utf8, FormatError::BadUtf8(_)), "{utf8:?}");
@@ -522,10 +537,16 @@ mod tests {
     #[test]
     fn messages_read_as_before() {
         assert_eq!(FormatError::NotCorpusBin.to_string(), "not a corpus.bin file (bad magic)");
-        assert_eq!(FormatError::Version(2).to_string(), "corpus.bin version 2, expected 1; rerun `cargo run -p ingest`");
+        assert_eq!(
+            FormatError::Version(2).to_string(),
+            "corpus.bin version 2, expected 1; rerun `cargo run -p ingest`"
+        );
         assert_eq!(FormatError::BadCode { what: "genre", code: 7 }.to_string(), "bad genre 7");
         assert_eq!(FormatError::BadField("bad year").to_string(), "bad year");
-        assert_eq!(FormatError::LineCount { expected: 3, found: 2 }.to_string(), "corpus.bin: expected 3 lines, found 2");
+        assert_eq!(
+            FormatError::LineCount { expected: 3, found: 2 }.to_string(),
+            "corpus.bin: expected 3 lines, found 2"
+        );
         assert_eq!(
             FormatError::TokenizerMismatch("o'er".into()).to_string(),
             "corpus.bin does not match this tokenizer (at \"o'er\"); rerun `cargo run -p ingest`"

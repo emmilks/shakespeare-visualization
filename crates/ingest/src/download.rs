@@ -112,8 +112,9 @@ fn attempt(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch, errors: &mut V
     println!("Downloading {url} ...");
     remove_part(tmp)?;
     // A fetcher that can't run (no curl) has written nothing, so there is no partial file to remove.
-    let fetched = fetch(url, tmp)
-        .map_err(|e| format!("could not run curl: {e}\nDownload {MANUAL_URL} by hand and save it as {}", path.display()))?;
+    let fetched = fetch(url, tmp).map_err(|e| {
+        format!("could not run curl: {e}\nDownload {MANUAL_URL} by hand and save it as {}", path.display())
+    })?;
     if let Err(why) = fetched {
         return fail(why);
     }
@@ -137,7 +138,10 @@ mod tests {
 
     /// A fetcher that answers from a list of outcomes (`Some(bytes)` writes a file of that
     /// size, `None` fails like curl) and records the URLs it was asked for.
-    fn fake(outcomes: Vec<Option<usize>>, asked: &mut Vec<String>) -> impl FnMut(&str, &Path) -> std::io::Result<Result<(), String>> + '_ {
+    fn fake(
+        outcomes: Vec<Option<usize>>,
+        asked: &mut Vec<String>,
+    ) -> impl FnMut(&str, &Path) -> std::io::Result<Result<(), String>> + '_ {
         let mut outcomes = outcomes.into_iter();
         move |url, out| {
             asked.push(url.to_string());

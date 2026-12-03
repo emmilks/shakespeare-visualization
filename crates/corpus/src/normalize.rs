@@ -25,7 +25,11 @@ fn parse_roman(s: &str) -> Option<u16> {
     // A digit before a larger one is subtracted ("IV" = 5 - 1).
     let signed = |(i, &d): (usize, &u16)| {
         let smaller = digits.get(i + 1).is_some_and(|&next| next > d);
-        if smaller { -i32::from(d) } else { i32::from(d) }
+        if smaller {
+            -i32::from(d)
+        } else {
+            i32::from(d)
+        }
     };
     let total: i32 = digits.iter().enumerate().map(signed).sum();
     let total = u16::try_from(total).ok().filter(|&t| t > 0)?;
@@ -45,17 +49,8 @@ fn roman_value(c: char) -> Option<u16> {
 }
 
 fn to_roman(mut n: u16) -> String {
-    const TABLE: [(u16, &str); 9] = [
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ];
+    const TABLE: [(u16, &str); 9] =
+        [(100, "C"), (90, "XC"), (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")];
     let mut out = String::new();
     for (v, s) in TABLE {
         while n >= v {

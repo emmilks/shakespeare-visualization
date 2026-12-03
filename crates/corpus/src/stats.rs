@@ -21,17 +21,15 @@ pub const MIN_SPEAKER_WORDS: u64 = 1000;
 /// Function words (Early Modern English included) left out of the main
 /// collocate list, which otherwise fills up with "i", "my", "the".
 pub const STOPWORDS: &[&str] = &[
-    "a", "about", "after", "again", "against", "all", "am", "an", "and", "any", "are", "art", "as", "at",
-    "be", "been", "being", "but", "by", "can", "could", "did", "didst", "do", "does", "doth", "dost",
-    "for", "from", "had", "hadst", "has", "hast", "hath", "have", "he", "her", "here", "hers", "him",
-    "his", "how", "i", "if", "in", "into", "is", "it", "its", "it's", "let", "may", "me", "might",
-    "mine", "more", "most", "much", "must", "my", "myself", "no", "nor", "not", "now", "o", "of",
-    "on", "or", "our", "ours", "shall", "shalt", "she", "should", "so", "some", "such", "than",
-    "that", "the", "thee", "their", "them", "then", "there", "these", "they", "this", "those",
-    "thou", "thus", "thy", "thine", "thyself", "to", "too", "up", "upon", "us", "very", "was",
-    "we", "were", "what", "when", "where", "which", "while", "who", "whom", "why", "will", "wilt",
-    "with", "would", "ye", "yet", "you", "your", "yours", "'tis", "i'll", "i'm", "th'", "o'", "i'",
-    "an't", "'em", "ay", "nay", "sir", "come", "go", "make", "well", "good",
+    "a", "about", "after", "again", "against", "all", "am", "an", "and", "any", "are", "art", "as", "at", "be", "been",
+    "being", "but", "by", "can", "could", "did", "didst", "do", "does", "doth", "dost", "for", "from", "had", "hadst",
+    "has", "hast", "hath", "have", "he", "her", "here", "hers", "him", "his", "how", "i", "if", "in", "into", "is",
+    "it", "its", "it's", "let", "may", "me", "might", "mine", "more", "most", "much", "must", "my", "myself", "no",
+    "nor", "not", "now", "o", "of", "on", "or", "our", "ours", "shall", "shalt", "she", "should", "so", "some", "such",
+    "than", "that", "the", "thee", "their", "them", "then", "there", "these", "they", "this", "those", "thou", "thus",
+    "thy", "thine", "thyself", "to", "too", "up", "upon", "us", "very", "was", "we", "were", "what", "when", "where",
+    "which", "while", "who", "whom", "why", "will", "wilt", "with", "would", "ye", "yet", "you", "your", "yours",
+    "'tis", "i'll", "i'm", "th'", "o'", "i'", "an't", "'em", "ay", "nay", "sir", "come", "go", "make", "well", "good",
 ];
 
 // ---------------------------------------------------------------------------
@@ -281,8 +279,11 @@ struct Occurrences {
 impl Occurrences {
     fn tally(ix: &Index, positions: &[u32]) -> Occurrences {
         let seg = &ix.corpus.seg;
-        let mut o =
-            Occurrences { per_work: vec![0; seg.works.len()], per_speaker: HashMap::new(), histogram: vec![0; POSITION_BINS] };
+        let mut o = Occurrences {
+            per_work: vec![0; seg.works.len()],
+            per_speaker: HashMap::new(),
+            histogram: vec![0; POSITION_BINS],
+        };
         for &t in positions {
             let chunk = &seg.chunks[ix.corpus.token_chunk[t as usize] as usize];
             let w = chunk.work as usize;
@@ -329,7 +330,12 @@ fn by_genre(ix: &Index, per_work: &[u64], m: usize) -> Vec<GenreCount> {
     }
     let row = |(i, g): (usize, &Genre)| {
         let tokens = ix.genre_totals[m][i];
-        GenreCount { genre: g.as_str(), count: genre_counts[i], tokens, per_10k: rate(genre_counts[i], tokens, 10_000.0) }
+        GenreCount {
+            genre: g.as_str(),
+            count: genre_counts[i],
+            tokens,
+            per_10k: rate(genre_counts[i], tokens, 10_000.0),
+        }
     };
     GENRES.iter().enumerate().map(row).collect()
 }
@@ -392,10 +398,7 @@ fn trie_facts(ix: &Index, q: &Query, m: usize) -> TrieFacts {
     let node = t.node(q.node);
     let parent = t.node(node.parent);
     let siblings = to_u32(parent.children.iter().filter(|&&c| c != q.node && t.node(c).subtree_words[m] > 0).count());
-    let longest = t
-        .longest_under(q.node, m)
-        .filter(|&l| !(q.is_word && l == q.node))
-        .map(|l| t.prefix_of(l));
+    let longest = t.longest_under(q.node, m).filter(|&l| !(q.is_word && l == q.node)).map(|l| t.prefix_of(l));
     TrieFacts {
         depth: node.depth,
         words_with_prefix: node.subtree_words[m],
@@ -412,7 +415,14 @@ fn trie_facts(ix: &Index, q: &Query, m: usize) -> TrieFacts {
 
 /// Words that occur within [`WINDOW`] counted tokens of the query more often
 /// than chance, ranked by Dunning's log-likelihood. Windows do not cross works.
-fn collocates(ix: &Index, q: &Query, positions: &[u32], m: usize, limit: usize, skip_stopwords: bool) -> Vec<Collocate> {
+fn collocates(
+    ix: &Index,
+    q: &Query,
+    positions: &[u32],
+    m: usize,
+    limit: usize,
+    skip_stopwords: bool,
+) -> Vec<Collocate> {
     let (together, slots) = co_occurrences(ix, q, positions, m);
     let stopword = |w: u32| skip_stopwords && STOPWORDS.contains(&ix.corpus.vocab[w as usize].as_str());
     let mut out: Vec<Collocate> = together
@@ -475,7 +485,13 @@ fn collocate(ix: &Index, w: u32, a: u64, slots: u64, m: usize) -> Option<Colloca
 // Dunning's G² for a 2×2 contingency table.
 fn log_likelihood(k11: f64, k12: f64, k21: f64, k22: f64) -> f64 {
     let n = k11 + k12 + k21 + k22;
-    let term = |k: f64, row: f64, col: f64| if k > 0.0 && row > 0.0 && col > 0.0 { k * (k * n / (row * col)).ln() } else { 0.0 };
+    let term = |k: f64, row: f64, col: f64| {
+        if k > 0.0 && row > 0.0 && col > 0.0 {
+            k * (k * n / (row * col)).ln()
+        } else {
+            0.0
+        }
+    };
     2.0 * (term(k11, k11 + k12, k11 + k21)
         + term(k12, k11 + k12, k12 + k22)
         + term(k21, k21 + k22, k11 + k21)

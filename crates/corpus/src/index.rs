@@ -2,8 +2,8 @@
 //! ranks, postings, work/genre/speaker totals and the trie. Built in one pass
 //! when the corpus is loaded (in the browser, from `corpus.bin`).
 
-use crate::ids::to_u32;
 use crate::corpus::Corpus;
+use crate::ids::to_u32;
 use crate::segment::{Chunk, Kind, Work};
 use crate::trie::Trie;
 use crate::works::{Genre, WorkKind};

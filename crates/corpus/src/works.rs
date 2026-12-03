@@ -123,9 +123,7 @@ pub const WORKS: &[WorkMeta] = &[
 
 /// Find metadata for a title already normalized with [`crate::normalize::norm_title`].
 pub fn lookup(norm_title: &str) -> Option<&'static WorkMeta> {
-    WORKS
-        .iter()
-        .find(|meta| meta.keys.iter().any(|set| set.iter().all(|k| norm_title.contains(k))))
+    WORKS.iter().find(|meta| meta.keys.iter().any(|set| set.iter().all(|k| norm_title.contains(k))))
 }
 
 #[cfg(test)]

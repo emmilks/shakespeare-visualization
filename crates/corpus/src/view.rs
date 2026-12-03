@@ -125,7 +125,15 @@ impl Picked {
 
     /// Adds up to `limit` of `parent`'s strongest children (other than `skip`) until the
     /// budget runs out. Returns the children that are in.
-    fn add_ranked(&mut self, trie: &Trie, parent: NodeId, m: usize, limit: usize, skip: Option<NodeId>, role: Role) -> Vec<NodeId> {
+    fn add_ranked(
+        &mut self,
+        trie: &Trie,
+        parent: NodeId,
+        m: usize,
+        limit: usize,
+        skip: Option<NodeId>,
+        role: Role,
+    ) -> Vec<NodeId> {
         let mut added = Vec::new();
         for c in ranked_children(trie, parent, m).into_iter().filter(|&c| Some(c) != skip).take(limit) {
             if !self.add(c, role) {

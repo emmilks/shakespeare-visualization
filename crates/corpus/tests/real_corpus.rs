@@ -162,12 +162,9 @@ fn view_snapshot(ix: &Index, query: &str, m: usize) -> String {
 #[test]
 fn snapshots() {
     let Some(ix) = index() else { return };
-    for (name, query, m) in [
-        ("love", "love", 0),
-        ("self-", "self-", 0),
-        ("exeunt_spoken", "exeunt", 0),
-        ("exeunt_stage", "exeunt", 1),
-    ] {
+    for (name, query, m) in
+        [("love", "love", 0), ("self-", "self-", 0), ("exeunt_spoken", "exeunt", 0), ("exeunt_stage", "exeunt", 1)]
+    {
         snapshot(name, &view_snapshot(ix, query, m));
     }
 }

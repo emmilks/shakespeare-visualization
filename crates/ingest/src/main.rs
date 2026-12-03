@@ -129,7 +129,9 @@ fn run(root: &Path, args: &[String]) -> Result<(), String> {
         Command::Help => println!("{USAGE}"),
         Command::Build { refresh, input, dump } => build(root, refresh, input, dump)?,
         Command::Stats(a) => println!("{}", stats_cmd::run_stats(&load_index(root)?, &a)),
-        Command::Complete { prefix, stage } => println!("{}", stats_cmd::run_complete(&load_index(root)?, &prefix, stage)),
+        Command::Complete { prefix, stage } => {
+            println!("{}", stats_cmd::run_complete(&load_index(root)?, &prefix, stage))
+        }
     }
     Ok(())
 }

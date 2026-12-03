@@ -17,19 +17,16 @@
 //! - Curly apostrophes become `'`.
 
 /// Words that keep a leading apostrophe even when written with `'` or `‘`.
-const LEADING_ELISIONS: &[&str] = &[
-    "tis", "twas", "twere", "twill", "twould", "twixt", "tween", "gainst", "em", "mongst", "scape",
-    "bout", "s", "t",
-];
+const LEADING_ELISIONS: &[&str] =
+    &["tis", "twas", "twere", "twill", "twould", "twixt", "tween", "gainst", "em", "mongst", "scape", "bout", "s", "t"];
 
 /// Words that keep a trailing apostrophe (`th' other`, `o' the`, `i' faith`).
 const TRAILING_ELISIONS: &[&str] = &["th", "o", "i", "wi", "ne", "ha", "ta"];
 
 /// Words that start a new clause: a hyphen right before one of them is a dash.
 const DASH_FOLLOWERS: &[&str] = &[
-    "they", "he", "she", "i", "you", "we", "it", "but", "and", "or", "what", "how", "why", "when",
-    "the", "that", "this", "my", "his", "her", "your", "our", "their", "thou", "thee", "nay", "ay",
-    "yes", "if", "not",
+    "they", "he", "she", "i", "you", "we", "it", "but", "and", "or", "what", "how", "why", "when", "the", "that",
+    "this", "my", "his", "her", "your", "our", "their", "thou", "thee", "nay", "ay", "yes", "if", "not",
 ];
 
 /// Whether the hyphen at `i` (between two letters) is really a dash.
@@ -37,11 +34,7 @@ fn hyphen_is_dash(chars: &[char], i: usize) -> bool {
     if chars[i + 1].is_uppercase() && chars[i - 1].is_lowercase() {
         return true;
     }
-    let next: String = chars[i + 1..]
-        .iter()
-        .take_while(|c| c.is_alphabetic())
-        .flat_map(|c| c.to_lowercase())
-        .collect();
+    let next: String = chars[i + 1..].iter().take_while(|c| c.is_alphabetic()).flat_map(|c| c.to_lowercase()).collect();
     // "by-and-by", "one-and-twenty", "he'll": the follower is part of a longer word.
     let after = chars.get(i + 1 + next.chars().count()).copied();
     let continues = after.is_some_and(|c| is_apostrophe(c) || c == '-');
@@ -170,11 +163,7 @@ impl Scanner<'_> {
 /// Normalizes a search query the same way words are normalized: lowercase,
 /// curly apostrophes straightened, surrounding space trimmed.
 pub fn normalize_query(q: &str) -> String {
-    q.trim()
-        .chars()
-        .map(|c| if is_apostrophe(c) { '\'' } else { c })
-        .flat_map(char::to_lowercase)
-        .collect()
+    q.trim().chars().map(|c| if is_apostrophe(c) { '\'' } else { c }).flat_map(char::to_lowercase).collect()
 }
 
 #[cfg(test)]
@@ -272,7 +261,14 @@ mod tests {
         let got: Vec<(&str, &str)> = spans.iter().map(|s| (s.word.as_str(), &text[s.start..s.end])).collect();
         assert_eq!(
             got,
-            vec![("come", "Come"), ("quoth", "quoth"), ("he", "he"), ("'tis", "’Tis"), ("self-love", "self-love"), ("o'er", "o’er")]
+            vec![
+                ("come", "Come"),
+                ("quoth", "quoth"),
+                ("he", "he"),
+                ("'tis", "’Tis"),
+                ("self-love", "self-love"),
+                ("o'er", "o’er")
+            ]
         );
     }
 

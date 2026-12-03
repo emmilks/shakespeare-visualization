@@ -164,7 +164,10 @@ fn corpus_bin_round_trips() {
     let names = |c: &Corpus| c.seg.speakers.iter().map(|s| (s.work, s.name.clone())).collect::<Vec<_>>();
     assert_eq!(names(&back), names(&c));
     for (a, b) in back.seg.chunks.iter().zip(&c.seg.chunks) {
-        assert_eq!((a.work, a.act, a.scene, a.speaker, a.kind, a.line, a.start), (b.work, b.act, b.scene, b.speaker, b.kind, b.line, b.start));
+        assert_eq!(
+            (a.work, a.act, a.scene, a.speaker, a.kind, a.line, a.start),
+            (b.work, b.act, b.scene, b.speaker, b.kind, b.line, b.start)
+        );
         assert_eq!(a.text, b.text);
     }
     // Corrupt files fail cleanly.

@@ -125,7 +125,10 @@ fn one_speech_speakers(s: &mut String, seg: &Segmented) {
         })
         .collect();
     once.sort();
-    s.push_str(&format!("\nREVIEW: SPEAKERS WITH ONE SPEECH ({}) — real minor characters, or misdetected lines?\n", once.len()));
+    s.push_str(&format!(
+        "\nREVIEW: SPEAKERS WITH ONE SPEECH ({}) — real minor characters, or misdetected lines?\n",
+        once.len()
+    ));
     for (work, name) in once.iter().take(80) {
         s.push_str(&format!("  {work:<30} {name}\n"));
     }
@@ -208,7 +211,8 @@ fn truncate(s: &str, max: usize) -> String {
 
 /// Lowercase letters and digits, with every other run of characters turned into one dash.
 fn slug(s: &str) -> String {
-    let dashed: String = s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+    let dashed: String =
+        s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
     dashed.split('-').filter(|part| !part.is_empty()).collect::<Vec<_>>().join("-")
 }
 

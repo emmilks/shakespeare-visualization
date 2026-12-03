@@ -255,7 +255,8 @@ mod tests {
     use super::*;
 
     fn sample() -> (Vec<String>, Trie) {
-        let vocab: Vec<String> = ["love", "lover", "loved", "lord", "enter", "lovely"].iter().map(|s| s.to_string()).collect();
+        let vocab: Vec<String> =
+            ["love", "lover", "loved", "lord", "enter", "lovely"].iter().map(|s| s.to_string()).collect();
         // "enter" appears only in stage directions (mode 1).
         let counts = [vec![10, 3, 2, 7, 0, 1], vec![10, 3, 2, 7, 5, 1]];
         let trie = Trie::build(&vocab, &counts);
