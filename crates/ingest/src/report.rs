@@ -1,7 +1,6 @@
 //! Human-readable checks of the segmentation: a summary and one file per work.
 
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -29,35 +28,32 @@ fn overview(s: &mut String, c: &Corpus) {
     let all_vocab = c.word_counts(true).iter().filter(|&&n| n > 0).count();
     let plays = seg.works.iter().filter(|w| w.kind == WorkKind::Play).count();
 
-    let _ = writeln!(s, "CORPUS SUMMARY");
-    let _ = writeln!(s, "==============");
-    let _ = writeln!(s, "Edition: {}", seg.edition.as_str());
-    let _ = writeln!(s, "Lines read: {}", seg.lines.len());
-    let _ = writeln!(s, "Works found: {} ({} plays, {} poetry)", seg.works.len(), plays, seg.works.len() - plays);
-    let _ = writeln!(
-        s,
-        "Tokens: text {} | speaker names {} | directions {} | headings {} | front matter {}",
+    s.push_str("CORPUS SUMMARY\n");
+    s.push_str("==============\n");
+    s.push_str(&format!("Edition: {}\n", seg.edition.as_str()));
+    s.push_str(&format!("Lines read: {}\n", seg.lines.len()));
+    s.push_str(&format!("Works found: {} ({} plays, {} poetry)\n", seg.works.len(), plays, seg.works.len() - plays));
+    s.push_str(&format!(
+        "Tokens: text {} | speaker names {} | directions {} | headings {} | front matter {}\n",
         totals[Kind::Text as usize],
         totals[Kind::Speaker as usize],
         totals[Kind::Direction as usize],
         totals[Kind::Heading as usize],
         totals[Kind::FrontMatter as usize],
-    );
-    let _ = writeln!(s, "Distinct words: {text_vocab} (text only), {all_vocab} (with speaker names and directions)");
+    ));
+    s.push_str(&format!("Distinct words: {text_vocab} (text only), {all_vocab} (with speaker names and directions)\n"));
 }
 
 fn work_table(s: &mut String, c: &Corpus) {
     let per_work = work_stats(c);
-    let _ = writeln!(s, "\nPER WORK");
-    let _ = writeln!(
-        s,
-        "{:>3}  {:<30} {:<8} {:>5} {:>5} {:>6} {:>5} {:>8} {:>6} {:>6} {:>6} {:>6}",
+    s.push_str("\nPER WORK\n");
+    s.push_str(&format!(
+        "{:>3}  {:<30} {:<8} {:>5} {:>5} {:>6} {:>5} {:>8} {:>6} {:>6} {:>6} {:>6}\n",
         "#", "work", "genre", "year", "acts", "scenes", "spkrs", "text", "spkr", "dir", "unattr", "indent"
-    );
+    ));
     for (w, ws) in c.seg.works.iter().zip(&per_work) {
-        let _ = writeln!(
-            s,
-            "{:>3}  {:<30} {:<8} {:>5} {:>5} {:>6} {:>5} {:>8} {:>6} {:>6} {:>6} {:>6}",
+        s.push_str(&format!(
+            "{:>3}  {:<30} {:<8} {:>5} {:>5} {:>6} {:>5} {:>8} {:>6} {:>6} {:>6} {:>6}\n",
             w.id,
             truncate(&w.short, 30),
             w.genre.as_str(),
@@ -70,10 +66,10 @@ fn work_table(s: &mut String, c: &Corpus) {
             ws.tokens[Kind::Direction as usize],
             ws.unattributed,
             ws.indented,
-        );
+        ));
     }
-    let _ = writeln!(s, "(scenes counts sonnet/section numbers for poetry; unattr = text lines with no speaker;");
-    let _ = writeln!(s, " indent = indented paragraph starts classified as text, possibly missed directions)");
+    s.push_str("(scenes counts sonnet/section numbers for poetry; unattr = text lines with no speaker;\n");
+    s.push_str(" indent = indented paragraph starts classified as text, possibly missed directions)\n");
 }
 
 fn work_stats(c: &Corpus) -> Vec<WorkStats> {
@@ -96,13 +92,13 @@ fn work_stats(c: &Corpus) -> Vec<WorkStats> {
 }
 
 fn layouts_and_warnings(s: &mut String, seg: &Segmented) {
-    let _ = writeln!(s, "\nPLAY LAYOUTS (detected from indentation)");
+    s.push_str("\nPLAY LAYOUTS (detected from indentation)\n");
     for (w, desc) in &seg.review.layouts {
-        let _ = writeln!(s, "  {:<30} {desc}", truncate(&seg.works[*w as usize].short, 30));
+        s.push_str(&format!("  {:<30} {desc}\n", truncate(&seg.works[*w as usize].short, 30)));
     }
-    let _ = writeln!(s, "\nWARNINGS ({})", seg.warnings.len());
+    s.push_str(&format!("\nWARNINGS ({})\n", seg.warnings.len()));
     for w in &seg.warnings {
-        let _ = writeln!(s, "  - {w}");
+        s.push_str(&format!("  - {w}\n"));
     }
 }
 
@@ -110,10 +106,10 @@ fn top_words(s: &mut String, c: &Corpus) {
     let counts = c.word_counts(false);
     let mut ranked: Vec<(u32, u64)> = counts.iter().enumerate().map(|(i, &n)| (i as u32, n)).collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    let _ = writeln!(s, "\nTOP 40 WORDS (text only)");
+    s.push_str("\nTOP 40 WORDS (text only)\n");
     for row in ranked.iter().take(40).collect::<Vec<_>>().chunks(4) {
         let line: Vec<String> = row.iter().map(|(w, n)| format!("{:<12} {:>6}", c.vocab[*w as usize], n)).collect();
-        let _ = writeln!(s, "  {}", line.join("   "));
+        s.push_str(&format!("  {}\n", line.join("   ")));
     }
 }
 
@@ -129,12 +125,12 @@ fn one_speech_speakers(s: &mut String, seg: &Segmented) {
         })
         .collect();
     once.sort();
-    let _ = writeln!(s, "\nREVIEW: SPEAKERS WITH ONE SPEECH ({}) — real minor characters, or misdetected lines?", once.len());
+    s.push_str(&format!("\nREVIEW: SPEAKERS WITH ONE SPEECH ({}) — real minor characters, or misdetected lines?\n", once.len()));
     for (work, name) in once.iter().take(80) {
-        let _ = writeln!(s, "  {work:<30} {name}");
+        s.push_str(&format!("  {work:<30} {name}\n"));
     }
     if once.len() > 80 {
-        let _ = writeln!(s, "  … {} more", once.len() - 80);
+        s.push_str(&format!("  … {} more\n", once.len() - 80));
     }
 }
 
@@ -156,15 +152,15 @@ fn direction_first_words(s: &mut String, seg: &Segmented) {
     }
     let mut fw: Vec<_> = first_words.into_iter().collect();
     fw.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    let _ = writeln!(s, "\nREVIEW: FIRST WORDS OF STAGE DIRECTIONS (top 30)");
+    s.push_str("\nREVIEW: FIRST WORDS OF STAGE DIRECTIONS (top 30)\n");
     for row in fw.iter().take(30).collect::<Vec<_>>().chunks(5) {
         let line: Vec<String> = row.iter().map(|(w, n)| format!("{w:<12} {n:>5}")).collect();
-        let _ = writeln!(s, "  {}", line.join("   "));
+        s.push_str(&format!("  {}\n", line.join("   ")));
     }
 }
 
 fn review_samples(s: &mut String, c: &Corpus, title: &str, items: &[(u16, u32)]) {
-    let _ = writeln!(s, "\nREVIEW: {title} ({} total, up to {REVIEW_SAMPLES_PER_WORK} per work)", items.len());
+    s.push_str(&format!("\nREVIEW: {title} ({} total, up to {REVIEW_SAMPLES_PER_WORK} per work)\n", items.len()));
     let mut shown: HashMap<u16, usize> = HashMap::new();
     let mut room_in = |w: u16| {
         let n = shown.entry(w).or_default();
@@ -172,13 +168,12 @@ fn review_samples(s: &mut String, c: &Corpus, title: &str, items: &[(u16, u32)])
         *n <= REVIEW_SAMPLES_PER_WORK
     };
     for &(w, line) in items.iter().filter(|&&(w, _)| room_in(w)) {
-        let _ = writeln!(
-            s,
-            "  {:<24} line {:>6}: {}",
+        s.push_str(&format!(
+            "  {:<24} line {:>6}: {}\n",
             truncate(&c.seg.works[w as usize].short, 24),
             line + c.seg.line_offset + 1,
             truncate(c.seg.lines[line as usize].trim(), 80)
-        );
+        ));
     }
 }
 
@@ -245,15 +240,14 @@ fn work_dumps(seg: &Segmented) -> Vec<String> {
     for ch in &seg.chunks {
         let work = &seg.works[ch.work as usize];
         let speaker = ch.speaker.map_or("", |sp| seg.speakers[sp as usize].name.as_str());
-        let _ = writeln!(
-            files[ch.work as usize],
-            "{:>6}  {:<2}  {:<6} {:<22} {}",
+        files[ch.work as usize].push_str(&format!(
+            "{:>6}  {:<2}  {:<6} {:<22} {}\n",
             ch.line + seg.line_offset + 1,
             ch.kind.code(),
             chunk_location(work.kind, ch),
             truncate(speaker, 22),
             ch.text
-        );
+        ));
     }
     files
 }
