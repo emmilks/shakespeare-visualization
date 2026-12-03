@@ -104,11 +104,11 @@ fn layouts_and_warnings(s: &mut String, seg: &Segmented) {
 
 fn top_words(s: &mut String, c: &Corpus) {
     let counts = c.word_counts(false);
-    let mut ranked: Vec<(u32, u64)> = counts.iter().enumerate().map(|(i, &n)| (i as u32, n)).collect();
+    let mut ranked: Vec<(usize, u64)> = counts.iter().copied().enumerate().collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     s.push_str("\nTOP 40 WORDS (text only)\n");
     for row in ranked.iter().take(40).collect::<Vec<_>>().chunks(4) {
-        let line: Vec<String> = row.iter().map(|(w, n)| format!("{:<12} {:>6}", c.vocab[*w as usize], n)).collect();
+        let line: Vec<String> = row.iter().map(|(w, n)| format!("{:<12} {:>6}", c.vocab[*w], n)).collect();
         s.push_str(&format!("  {}\n", line.join("   ")));
     }
 }

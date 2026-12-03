@@ -111,7 +111,14 @@ fn truncate(s: &str, n: usize) -> String {
 fn sparkline(values: &[u64]) -> String {
     const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
     let max = values.iter().copied().max().unwrap_or(0).max(1);
-    values.iter().map(|&v| BARS[((v * 7 + max / 2) / max) as usize]).collect()
+    values
+        .iter()
+        .map(|&v| {
+            // 0..=7, since no value exceeds `max`.
+            let level = (v * 7 + max / 2) / max;
+            usize::try_from(level).ok().and_then(|i| BARS.get(i)).copied().unwrap_or('█')
+        })
+        .collect()
 }
 
 fn render(ix: &Index, s: &Stats, kw: &stats::Kwic) -> String {
