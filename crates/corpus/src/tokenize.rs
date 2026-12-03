@@ -71,68 +71,100 @@ pub fn tokenize_into(text: &str, out: &mut Vec<String>) {
 /// Words with their byte ranges in `text`. A kept leading apostrophe is part of
 /// the range; a dropped opening quote is not.
 pub fn tokenize_spans(text: &str) -> Vec<Span> {
-    let indexed: Vec<(usize, char)> = text.char_indices().collect();
-    let chars: Vec<char> = indexed.iter().map(|&(_, c)| c).collect();
-    let n = chars.len();
-    let byte_at = |i: usize| if i < n { indexed[i].0 } else { text.len() };
-    let letter = |i: usize| i < n && chars[i].is_alphabetic();
+    let mut s = Scanner::new(text);
     let mut out = Vec::new();
-    let mut i = 0;
-
-    while i < n {
-        let c = chars[i];
-        let prev_is_letter = i > 0 && chars[i - 1].is_alphabetic();
-        let leading_apostrophe = is_apostrophe(c) && letter(i + 1) && !prev_is_letter;
-        if !c.is_alphabetic() && !leading_apostrophe {
-            i += 1;
-            continue;
+    while s.i < s.chars.len() {
+        match s.word_start() {
+            Some(leading_apostrophe) => out.extend(s.word(leading_apostrophe)),
+            None => s.i += 1,
         }
-
-        let start = i;
-        if leading_apostrophe {
-            i += 1;
-        }
-
-        let mut word = String::new();
-        while i < n {
-            let c = chars[i];
-            if c.is_alphabetic() {
-                word.extend(c.to_lowercase());
-                i += 1;
-            } else if is_apostrophe(c) && !word.is_empty() && letter(i + 1) {
-                word.push('\'');
-                i += 1;
-            } else if c == '-' && !word.is_empty() && letter(i + 1) && chars[i - 1] != '-' && !hyphen_is_dash(&chars, i) {
-                word.push('-');
-                i += 1;
-            } else {
-                break;
-            }
-        }
-
-        if i < n && is_apostrophe(chars[i]) && TRAILING_ELISIONS.contains(&word.as_str()) {
-            word.push('\'');
-            i += 1;
-        }
-
-        let mut span_start = start;
-        if leading_apostrophe {
-            let keep = chars[start] == '’' || LEADING_ELISIONS.contains(&word.as_str());
-            if keep {
-                word.insert(0, '\'');
-            } else {
-                span_start = start + 1;
-            }
-        }
-
-        // "&c." (et cetera) would otherwise produce the word "c".
-        if word == "c" && start > 0 && chars[start - 1] == '&' {
-            continue;
-        }
-
-        out.push(Span { start: byte_at(span_start), end: byte_at(i), word });
     }
     out
+}
+
+/// Walks the characters of a text, reading one word at a time.
+struct Scanner<'a> {
+    text: &'a str,
+    /// Byte offset of each character.
+    bytes: Vec<usize>,
+    chars: Vec<char>,
+    i: usize,
+}
+
+impl Scanner<'_> {
+    fn new(text: &str) -> Scanner<'_> {
+        let (bytes, chars) = text.char_indices().unzip();
+        Scanner { text, bytes, chars, i: 0 }
+    }
+
+    fn byte_at(&self, i: usize) -> usize {
+        self.bytes.get(i).copied().unwrap_or(self.text.len())
+    }
+
+    fn letter(&self, i: usize) -> bool {
+        self.chars.get(i).is_some_and(|c| c.is_alphabetic())
+    }
+
+    /// Whether a word starts here: `Some(false)` at a letter, `Some(true)` at an apostrophe
+    /// before a letter that does not follow a letter.
+    fn word_start(&self) -> Option<bool> {
+        let i = self.i;
+        let prev_is_letter = i > 0 && self.letter(i - 1);
+        let leading_apostrophe = is_apostrophe(self.chars[i]) && self.letter(i + 1) && !prev_is_letter;
+        (self.letter(i) || leading_apostrophe).then_some(leading_apostrophe)
+    }
+
+    /// Reads the word that starts here. `None` for the "c" of "&c." (et cetera).
+    fn word(&mut self, leading_apostrophe: bool) -> Option<Span> {
+        let start = self.i;
+        self.i += usize::from(leading_apostrophe);
+        let mut word = self.letters();
+        self.trailing_elision(&mut word);
+        let keep = leading_apostrophe && (self.chars[start] == '’' || LEADING_ELISIONS.contains(&word.as_str()));
+        if keep {
+            word.insert(0, '\'');
+        }
+        // A dropped opening quote is not part of the span.
+        let span_start = start + usize::from(leading_apostrophe && !keep);
+        let et_cetera = word == "c" && start > 0 && self.chars[start - 1] == '&';
+        (!et_cetera).then(|| Span { start: self.byte_at(span_start), end: self.byte_at(self.i), word })
+    }
+
+    /// Keeps the apostrophe after `th'`, `o'`, `i'`… (other trailing apostrophes are quotes).
+    fn trailing_elision(&mut self, word: &mut String) {
+        if self.chars.get(self.i).is_some_and(|&c| is_apostrophe(c)) && TRAILING_ELISIONS.contains(&word.as_str()) {
+            word.push('\'');
+            self.i += 1;
+        }
+    }
+
+    /// Letters, plus apostrophes and hyphens between letters, lowercased.
+    fn letters(&mut self) -> String {
+        let mut word = String::new();
+        while self.i < self.chars.len() && self.continues(&word) {
+            let c = self.chars[self.i];
+            if c.is_alphabetic() {
+                word.extend(c.to_lowercase());
+            } else {
+                word.push(if c == '-' { '-' } else { '\'' });
+            }
+            self.i += 1;
+        }
+        word
+    }
+
+    /// Whether the character here belongs to `word`, the word read so far.
+    fn continues(&self, word: &str) -> bool {
+        let (i, c) = (self.i, self.chars[self.i]);
+        if c.is_alphabetic() {
+            return true;
+        }
+        let between_letters = !word.is_empty() && self.letter(i + 1);
+        if is_apostrophe(c) {
+            return between_letters;
+        }
+        c == '-' && between_letters && self.chars[i - 1] != '-' && !hyphen_is_dash(&self.chars, i)
+    }
 }
 
 /// Normalizes a search query the same way words are normalized: lowercase,

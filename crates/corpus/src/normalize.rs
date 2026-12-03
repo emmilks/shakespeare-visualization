@@ -3,22 +3,8 @@
 /// Uppercase, straight apostrophes, collapsed whitespace, no trailing period.
 /// Used to compare titles from the table of contents with headings in the body.
 pub fn norm_title(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for word in s.split_whitespace() {
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        for c in word.chars() {
-            match c {
-                '’' | '‘' => out.push('\''),
-                _ => out.extend(c.to_uppercase()),
-            }
-        }
-    }
-    while out.ends_with('.') {
-        out.pop();
-    }
-    out
+    let words: Vec<String> = s.split_whitespace().map(|w| w.replace(['’', '‘'], "'").to_uppercase()).collect();
+    words.join(" ").trim_end_matches('.').to_string()
 }
 
 /// Parse a Roman numeral (I..C range is plenty) or an Arabic number.
@@ -31,27 +17,31 @@ pub fn parse_number(s: &str) -> Option<u16> {
     if s.chars().all(|c| c.is_ascii_digit()) {
         return s.parse().ok().filter(|&n| n > 0);
     }
-    let value = |c: char| match c.to_ascii_uppercase() {
-        'I' => Some(1u16),
+    parse_roman(s)
+}
+
+fn parse_roman(s: &str) -> Option<u16> {
+    let digits: Vec<u16> = s.chars().map(roman_value).collect::<Option<_>>()?;
+    // A digit before a larger one is subtracted ("IV" = 5 - 1).
+    let signed = |(i, &d): (usize, &u16)| {
+        let smaller = digits.get(i + 1).is_some_and(|&next| next > d);
+        if smaller { -i32::from(d) } else { i32::from(d) }
+    };
+    let total: i32 = digits.iter().enumerate().map(signed).sum();
+    let total = u16::try_from(total).ok().filter(|&t| t > 0)?;
+    // Reject non-canonical spellings such as "IIII" or "VX" by round-tripping.
+    (to_roman(total) == s.to_ascii_uppercase()).then_some(total)
+}
+
+fn roman_value(c: char) -> Option<u16> {
+    match c.to_ascii_uppercase() {
+        'I' => Some(1),
         'V' => Some(5),
         'X' => Some(10),
         'L' => Some(50),
         'C' => Some(100),
         _ => None,
-    };
-    let digits: Option<Vec<u16>> = s.chars().map(value).collect();
-    let digits = digits?;
-    let mut total: i32 = 0;
-    for (i, &d) in digits.iter().enumerate() {
-        if digits.get(i + 1).is_some_and(|&next| next > d) {
-            total -= i32::from(d);
-        } else {
-            total += i32::from(d);
-        }
     }
-    let total = u16::try_from(total).ok().filter(|&t| t > 0)?;
-    // Reject non-canonical spellings such as "IIII" or "VX" by round-tripping.
-    (to_roman(total) == s.to_ascii_uppercase()).then_some(total)
 }
 
 fn to_roman(mut n: u16) -> String {
