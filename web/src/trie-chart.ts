@@ -19,6 +19,8 @@ type Datum = TrieNode | Stub;
 type Node = d3.HierarchyPointNode<Datum>;
 type Link = d3.HierarchyPointLink<Datum>;
 type XY = [number, number];
+type NodeSelection = d3.Selection<SVGGElement, Node, SVGGElement, unknown>;
+type Transition = d3.Transition<d3.BaseType, unknown, null, undefined>;
 
 export interface TrieChartEvents {
   /** A node was activated: search for its prefix. */
@@ -97,6 +99,119 @@ function label(n: Node): string {
   return isCollapsed(n) || d.role === "target" ? d.prefix : d.ch;
 }
 
+function isWord(d: Datum): boolean {
+  return !isStub(d) && d.word;
+}
+
+function parentKey(n: Node): string {
+  return n.parent ? keyOf(n.parent.data) : "";
+}
+
+/** Node class, tab stop, role, labels, sizes and label placement for every drawn node. */
+function updateNodes(all: NodeSelection, hidden: Set<Node>, layout: Layout): void {
+  all
+    .attr("class", (n) => `node role-${role(n.data)}${isWord(n.data) ? " word" : ""}`)
+    .attr("tabindex", (n) => (keyOf(n.data) === "0" ? null : 0))
+    .attr("role", (n) => (keyOf(n.data) === "0" ? null : "button"))
+    .attr("aria-label", (n) => describe(n.data).replace(/\n/g, "; "));
+  all.select("title").text((n) => describe(n.data));
+  all.select<SVGCircleElement>("circle.dot").attr("r", (n) => radius(n.data));
+  all
+    .select<SVGCircleElement>("circle.ring")
+    .attr("r", (n) => radius(n.data) + 2.5)
+    .attr("display", (n) => (isWord(n.data) ? null : "none"));
+  all
+    .select<SVGTextElement>("text")
+    .text((n) => (hidden.has(n) ? "" : label(n)))
+    .attr("font-size", (n) => `${fontSize(n.data.focus).toFixed(1)}px`)
+    .each(function (n) {
+      placeLabel(d3.select(this), n, layout);
+    });
+}
+
+/** The view as a laid-out tree, with a "+N more" stub under every node that has hidden branches. */
+function layoutTree(view: TrieView, layout: Layout): Node {
+  const root = d3.hierarchy<Datum>(view.root, withStub);
+  const room = roomNear(view.target);
+  return layout === "h" ? horizontalTree(root, room) : radialTree(root, room, view.target);
+}
+
+function withStub(d: Datum): Datum[] | null {
+  if (isStub(d)) return null;
+  const kids: Datum[] = [...d.children];
+  if (d.more) kids.push({ stub: true, key: `more-${d.id}`, parent: d, more: d.more, focus: d.focus * 0.85 });
+  return kids;
+}
+
+type Room = (a: d3.HierarchyNode<Datum>, b: d3.HierarchyNode<Datum>) => number;
+
+const isTargetOf = (target: number) => (n: d3.HierarchyNode<Datum>) => !isStub(n.data) && n.data.id === target;
+
+/**
+ * The target shows its whole word in a larger bold label beside its node, reaching into
+ * the rows of its neighbors and of its parent's neighbors; give those rows extra room.
+ */
+function roomNear(target: number): Room {
+  const isTarget = isTargetOf(target);
+  const nearTarget = (n: d3.HierarchyNode<Datum>) => isTarget(n) || (n.children?.some(isTarget) ?? false);
+  return (a, b) => (nearTarget(a) || nearTarget(b) ? TARGET_ROOM : 1);
+}
+
+function horizontalTree(root: d3.HierarchyNode<Datum>, room: Room): Node {
+  return (
+    d3
+      .tree<Datum>()
+      .nodeSize([ROW, COL])
+      // Rows are ROW px apart; labels near the target are larger, so give them at least a line.
+      .separation(
+        (a, b) => (a.parent === b.parent ? 1 : 1.3) * Math.max(room(a, b), labelGap(a.data.focus, b.data.focus) / ROW),
+      )(root)
+  );
+}
+
+function radialTree(root: d3.HierarchyNode<Datum>, room: Room, target: number): Node {
+  const depth = Math.max(1, root.height);
+  const leaves = root.leaves().length;
+  const step = Math.max(72, (leaves * 15) / (2 * Math.PI * depth));
+  const tree = d3
+    .tree<Datum>()
+    .size([2 * Math.PI, depth * step])
+    .separation((a, b) => ((a.parent === b.parent ? 1 : 2) * room(a, b)) / Math.max(1, a.depth))(root);
+  // Push every level out by one ring so the crowded first levels get more arc.
+  tree.each((n) => {
+    if (n.depth) n.y += RADIAL_OFFSET;
+  });
+  // Leaf labels stack along the arcs; if neighboring leaves are closer than a line of
+  // text, push every ring outward (by one factor, so the shape is kept).
+  const spread = radialSpread(tree, (a, b) => labelGap(a.data.focus, b.data.focus), isCollapsed);
+  tree.each((n) => {
+    n.y *= spread;
+  });
+  turnToTarget(tree, target);
+  return tree;
+}
+
+/** Turns the tree so the target points right (3 o'clock): its label is then horizontal and reads left to right. */
+function turnToTarget(tree: Node, target: number): void {
+  const t = tree.descendants().find(isTargetOf(target));
+  if (!t || t.depth === 0) return;
+  const turn = Math.PI / 2 - t.x;
+  const tau = 2 * Math.PI;
+  tree.each((n) => {
+    n.x = (((n.x + turn) % tau) + tau) % tau;
+  });
+}
+
+function crowdedRadialLabels(tree: Node): Set<Node> {
+  return crowdedLabels(
+    tree,
+    (a, b) => labelGap(a.data.focus, b.data.focus),
+    isCollapsed,
+    (n) => (isStub(n.data) ? n.data.more.count : n.data.subtree_count),
+    (n) => !isStub(n.data) && (n.data.role === "target" || n.data.role === "path"),
+  );
+}
+
 export class TrieChart {
   private svg: d3.Selection<SVGSVGElement, unknown, null, undefined>;
   private zoomG: d3.Selection<SVGGElement, unknown, null, undefined>;
@@ -148,87 +263,32 @@ export class TrieChart {
   /** Draws `view`; `fit` zooms to the target's neighborhood afterwards. */
   render(view: TrieView, layout: Layout, fit: boolean): void {
     this.layout = layout;
-    const root = d3.hierarchy<Datum>(view.root, (d) => {
-      if (isStub(d)) return null;
-      const kids: Datum[] = [...d.children];
-      if (d.more) kids.push({ stub: true, key: `more-${d.id}`, parent: d, more: d.more, focus: d.focus * 0.85 });
-      return kids;
-    });
-
-    // The target shows its whole word in a larger bold label beside its node, reaching into
-    // the rows of its neighbors and of its parent's neighbors; give those rows extra room.
-    const isTarget = (n: d3.HierarchyNode<Datum>) => !isStub(n.data) && n.data.id === view.target;
-    const nearTarget = (n: d3.HierarchyNode<Datum>) => isTarget(n) || (n.children?.some(isTarget) ?? false);
-    const room = (a: d3.HierarchyNode<Datum>, b: d3.HierarchyNode<Datum>) =>
-      nearTarget(a) || nearTarget(b) ? TARGET_ROOM : 1;
-
-    let tree: Node;
-    if (layout === "h") {
-      tree = d3
-        .tree<Datum>()
-        .nodeSize([ROW, COL])
-        // Rows are ROW px apart; labels near the target are larger, so give them at least a line.
-        .separation(
-          (a, b) =>
-            (a.parent === b.parent ? 1 : 1.3) * Math.max(room(a, b), labelGap(a.data.focus, b.data.focus) / ROW),
-        )(root);
-    } else {
-      const depth = Math.max(1, root.height);
-      const leaves = root.leaves().length;
-      const step = Math.max(72, (leaves * 15) / (2 * Math.PI * depth));
-      tree = d3
-        .tree<Datum>()
-        .size([2 * Math.PI, depth * step])
-        .separation((a, b) => ((a.parent === b.parent ? 1 : 2) * room(a, b)) / Math.max(1, a.depth))(root);
-    }
-
-    if (layout === "r") {
-      // Push every level out by one ring so the crowded first levels get more arc.
-      tree.each((n) => {
-        if (n.depth) n.y += RADIAL_OFFSET;
-      });
-      // Leaf labels stack along the arcs; if neighboring leaves are closer than a line of
-      // text, push every ring outward (by one factor, so the shape is kept).
-      const spread = radialSpread(tree, (a, b) => labelGap(a.data.focus, b.data.focus), isCollapsed);
-      tree.each((n) => {
-        n.y *= spread;
-      });
-      // Turn the tree so the target points right (3 o'clock): its label is then
-      // horizontal and reads left to right, whatever the word.
-      const target = tree.descendants().find(isTarget);
-      if (target && target.depth > 0) {
-        const turn = Math.PI / 2 - target.x;
-        const tau = 2 * Math.PI;
-        tree.each((n) => {
-          n.x = (((n.x + turn) % tau) + tau) % tau;
-        });
-      }
-    }
+    const tree = layoutTree(view, layout);
     // Radial mode: where spreading wasn't enough, hide the weaker of two colliding labels.
-    const hidden =
-      layout === "r"
-        ? crowdedLabels(
-            tree,
-            (a, b) => labelGap(a.data.focus, b.data.focus),
-            isCollapsed,
-            (n) => (isStub(n.data) ? n.data.more.count : n.data.subtree_count),
-            (n) => !isStub(n.data) && (n.data.role === "target" || n.data.role === "path"),
-          )
-        : new Set<Node>();
+    const hidden = layout === "r" ? crowdedRadialLabels(tree) : new Set<Node>();
 
     const nodes: Node[] = [];
     tree.eachBefore((n) => void nodes.push(n));
-    const links = tree.links();
     const pos = new Map<string, XY>(nodes.map((n) => [keyOf(n.data), cart(n.x, n.y, layout)]));
-    const start = (n: Node): XY => {
-      const pk = n.parent ? keyOf(n.parent.data) : "";
-      return this.prev.get(pk) ?? pos.get(pk) ?? pos.get(keyOf(n.data))!;
-    };
-    const t = this.svg.transition().duration(DURATION) as unknown as d3.Transition<d3.BaseType, unknown, null, undefined>;
+    const t = this.svg.transition().duration(DURATION) as unknown as Transition;
 
     this.svg.attr("aria-label", `Trie of words around “${view.target_prefix}”: ${view.node_count} nodes`);
+    this.drawLinks(tree.links(), pos, t);
+    this.drawNodes(nodes, pos, t, hidden);
 
-    // Links
+    this.prev = pos;
+    this.nodes = nodes;
+    if (fit) this.fit(0.3);
+  }
+
+  /** Where a new node or link starts its transition: its parent's old (or new) position. */
+  private startOf(n: Node, pos: Map<string, XY>): XY {
+    const pk = parentKey(n);
+    return this.prev.get(pk) ?? pos.get(pk) ?? pos.get(keyOf(n.data))!;
+  }
+
+  private drawLinks(links: Link[], pos: Map<string, XY>, t: Transition): void {
+    const layout = this.layout;
     const linkSel = this.linkG
       .selectAll<SVGPathElement, Link>("path")
       .data(links, (l) => keyOf(l.target.data));
@@ -241,7 +301,7 @@ export class TrieChart {
     linkSel
       .enter()
       .append("path")
-      .attr("d", (l) => pointPath(start(l.target)))
+      .attr("d", (l) => pointPath(this.startOf(l.target, pos)))
       .attr("opacity", 0)
       .merge(linkSel)
       .attr("class", (l) => `link role-${role(l.target.data)}`)
@@ -249,8 +309,9 @@ export class TrieChart {
       .attr("d", (l) => linkPath(l.source, l.target, layout))
       .attr("opacity", (l) => 0.2 + 0.8 * l.target.data.focus)
       .attr("stroke-width", (l) => (isStub(l.target.data) ? 1 : 0.75 + 2.25 * l.target.data.focus));
+  }
 
-    // Nodes
+  private drawNodes(nodes: Node[], pos: Map<string, XY>, t: Transition, hidden: Set<Node>): void {
     const nodeSel = this.nodeG
       .selectAll<SVGGElement, Node>("g.node")
       .data(nodes, (n) => keyOf(n.data));
@@ -258,16 +319,24 @@ export class TrieChart {
       .exit<Node>()
       .transition(t)
       .attr("opacity", 0)
-      .attr("transform", (n) => {
-        const pk = n.parent ? keyOf(n.parent.data) : "";
-        return `translate(${xyStr(pos.get(pk) ?? this.prev.get(keyOf(n.data)) ?? [0, 0])})`;
-      })
+      .attr("transform", (n) => `translate(${xyStr(pos.get(parentKey(n)) ?? this.prev.get(keyOf(n.data)) ?? [0, 0])})`)
       .remove();
 
+    const all = this.enterNodes(nodeSel, pos).merge(nodeSel);
+    updateNodes(all, hidden, this.layout);
+    all.order();
+    all
+      .transition(t)
+      .attr("transform", (n) => `translate(${xyStr(pos.get(keyOf(n.data)) ?? [0, 0])})`)
+      .attr("opacity", (n) => 0.25 + 0.75 * n.data.focus);
+  }
+
+  /** New nodes: a ring, a dot, a label and a tooltip, starting at their parent. */
+  private enterNodes(nodeSel: NodeSelection, pos: Map<string, XY>): NodeSelection {
     const enter = nodeSel
       .enter()
       .append("g")
-      .attr("transform", (n) => `translate(${xyStr(start(n))})`)
+      .attr("transform", (n) => `translate(${xyStr(this.startOf(n, pos))})`)
       .attr("opacity", 0);
     enter.append("circle").attr("class", "ring");
     enter.append("circle").attr("class", "dot");
@@ -281,38 +350,7 @@ export class TrieChart {
           this.activate(n);
         }
       });
-
-    const all = enter.merge(nodeSel);
-    all
-      .attr("class", (n) => {
-        const d = n.data;
-        return `node role-${role(d)}${!isStub(d) && d.word ? " word" : ""}`;
-      })
-      .attr("tabindex", (n) => (keyOf(n.data) === "0" ? null : 0))
-      .attr("role", (n) => (keyOf(n.data) === "0" ? null : "button"))
-      .attr("aria-label", (n) => describe(n.data).replace(/\n/g, "; "));
-    all.select("title").text((n) => describe(n.data));
-    all.select<SVGCircleElement>("circle.dot").attr("r", (n) => radius(n.data));
-    all
-      .select<SVGCircleElement>("circle.ring")
-      .attr("r", (n) => radius(n.data) + 2.5)
-      .attr("display", (n) => (!isStub(n.data) && n.data.word ? null : "none"));
-    all
-      .select<SVGTextElement>("text")
-      .text((n) => (hidden.has(n) ? "" : label(n)))
-      .attr("font-size", (n) => `${fontSize(n.data.focus).toFixed(1)}px`)
-      .each(function (n) {
-        placeLabel(d3.select(this), n, layout);
-      });
-    all.order();
-    all
-      .transition(t)
-      .attr("transform", (n) => `translate(${xyStr(pos.get(keyOf(n.data)) ?? [0, 0])})`)
-      .attr("opacity", (n) => 0.25 + 0.75 * n.data.focus);
-
-    this.prev = pos;
-    this.nodes = nodes;
-    if (fit) this.fit(0.3);
+    return enter;
   }
 
   /** Zooms to the nodes with at least `minFocus` (0 = everything). */
