@@ -222,12 +222,10 @@ mod test_support {
         Index::new(fixture_corpus())
     }
 
-    /// A fresh, empty directory for one test.
-    pub fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("ingest-test-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        dir
+    /// A fresh, empty directory for one test, deleted with everything in it when the
+    /// returned guard is dropped.
+    pub fn temp_dir(name: &str) -> tempfile::TempDir {
+        tempfile::Builder::new().prefix(&format!("ingest-test-{name}-")).tempdir().expect("temp dir")
     }
 }
 
@@ -277,41 +275,41 @@ mod tests {
 
     #[test]
     fn builds_dumps_and_answers_queries() {
-        let root = temp_dir("build");
+        let tmp = temp_dir("build");
+        let root = tmp.path();
         let input = fixture_path().display().to_string();
-        run(&root, &["--input".into(), input]).expect("build");
-        assert!(bin_path(&root).exists());
+        run(root, &["--input".into(), input]).expect("build");
+        assert!(bin_path(root).exists());
         assert!(root.join("data/debug/summary.txt").exists());
         assert!(root.join("data/debug/01-romeo-and-juliet.txt").exists());
-        run(&root, &args("stats love")).expect("stats");
-        run(&root, &args("complete lo")).expect("complete");
-        run(&root, &args("--help")).expect("help");
-        assert!(run(&root, &args("bogus")).is_err());
-        let _ = std::fs::remove_dir_all(&root);
+        run(root, &args("stats love")).expect("stats");
+        run(root, &args("complete lo")).expect("complete");
+        run(root, &args("--help")).expect("help");
+        assert!(run(root, &args("bogus")).is_err());
     }
 
     #[test]
     fn builds_corpus_bin_from_the_saved_text_when_missing() {
         // With data/raw/pg100.txt in place nothing is downloaded.
-        let root = temp_dir("load");
+        let tmp = temp_dir("load");
+        let root = tmp.path();
         let raw = root.join("data").join("raw");
         std::fs::create_dir_all(&raw).unwrap();
         std::fs::copy(fixture_path(), raw.join("pg100.txt")).unwrap();
-        let ix = load_index(&root).expect("built and loaded");
+        let ix = load_index(root).expect("built and loaded");
         assert!(ix.corpus.seg.works.len() >= 3);
-        assert!(bin_path(&root).exists());
+        assert!(bin_path(root).exists());
         assert!(!root.join("data/debug").exists(), "no dump when building for a query");
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn reports_a_corrupt_corpus_bin() {
-        let root = temp_dir("corrupt");
-        std::fs::create_dir_all(bin_path(&root).parent().unwrap()).unwrap();
-        std::fs::write(bin_path(&root), b"not a corpus").unwrap();
-        let err = load_index(&root).err().expect("an error");
+        let tmp = temp_dir("corrupt");
+        let root = tmp.path();
+        std::fs::create_dir_all(bin_path(root).parent().unwrap()).unwrap();
+        std::fs::write(bin_path(root), b"not a corpus").unwrap();
+        let err = load_index(root).err().expect("an error");
         assert!(err.contains("Rebuild it with"), "{err}");
-        assert!(build(&root, false, Some(root.join("missing.txt")), false).unwrap_err().starts_with("reading "));
-        let _ = std::fs::remove_dir_all(&root);
+        assert!(build(root, false, Some(root.join("missing.txt")), false).unwrap_err().starts_with("reading "));
     }
 }

@@ -166,7 +166,8 @@ mod tests {
 
     #[test]
     fn a_failed_host_is_skipped_and_the_next_source_saved() {
-        let dir = temp_dir("download");
+        let tmp = temp_dir("download");
+        let dir = tmp.path();
         let path = dir.join("pg100.txt");
         let mut asked = Vec::new();
         download(&path, URLS, &mut fake(vec![None, Some(MIN_BYTES as usize)], &mut asked)).expect("saved");
@@ -176,24 +177,24 @@ mod tests {
         assert!(!dir.join("pg100.txt.part").exists());
         // Already there: nothing to do.
         ensure(&path, false).expect("present");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn small_files_are_error_pages_and_all_failures_are_reported() {
-        let dir = temp_dir("download-fail");
+        let tmp = temp_dir("download-fail");
+        let dir = tmp.path();
         let path = dir.join("pg100.txt");
         let mut asked = Vec::new();
         let err = download(&path, URLS, &mut fake(vec![Some(10), Some(10)], &mut asked)).unwrap_err();
         assert!(err.starts_with("all download sources failed:\n  https://a.test/1: got only 10 bytes"), "{err}");
         assert!(err.contains("https://b.test/3: got only 10 bytes"));
         assert!(!path.exists() && !dir.join("pg100.txt.part").exists());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_download_that_cannot_be_saved_stops_at_once() {
-        let dir = temp_dir("download-nosave");
+        let tmp = temp_dir("download-nosave");
+        let dir = tmp.path();
         let path = dir.join("pg100.txt");
         let mut calls = 0;
         let mut broken = |_: &str, _: &Path| -> std::io::Result<Result<(), String>> {
@@ -203,29 +204,28 @@ mod tests {
         let err = download(&path, URLS, &mut broken).unwrap_err();
         assert!(err.starts_with("could not save ") && err.contains("access denied\nDownload "), "{err}");
         assert_eq!(calls, 1);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_partial_download_that_cannot_be_removed_is_an_error() {
-        let dir = temp_dir("download-part");
+        let tmp = temp_dir("download-part");
+        let dir = tmp.path();
         let part = dir.join("pg100.txt.part");
         remove_part(&part).expect("nothing to remove is fine");
         fs::create_dir_all(&part).unwrap();
         let err = remove_part(&part).unwrap_err();
         assert!(err.starts_with("removing ") && err.contains("pg100.txt.part"), "{err}");
-        fs::remove_dir_all(&dir).expect("remove the test folder");
     }
 
     #[test]
     fn a_source_note_that_cannot_be_written_is_an_error() {
-        let dir = temp_dir("download-note");
+        let tmp = temp_dir("download-note");
+        let dir = tmp.path();
         let path = dir.join("pg100.txt");
         fs::create_dir_all(dir.join("pg100.source.txt")).unwrap();
         let mut asked = Vec::new();
         let err = download(&path, URLS, &mut fake(vec![Some(MIN_BYTES as usize)], &mut asked)).unwrap_err();
         assert!(err.starts_with("writing ") && err.contains("pg100.source.txt"), "{err}");
-        fs::remove_dir_all(&dir).expect("remove the test folder");
     }
 
     /// Serves one HTTP request on localhost with `response` (status line, headers and
@@ -249,17 +249,18 @@ mod tests {
 
     #[test]
     fn http_get_saves_the_body() {
-        let dir = temp_dir("download-http");
+        let tmp = temp_dir("download-http");
+        let dir = tmp.path();
         let out = dir.join("pg100.txt.part");
         let url = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
         http_get(&url, &out).expect("can write").expect("served");
         assert_eq!(fs::read_to_string(&out).unwrap(), "hello");
-        fs::remove_dir_all(&dir).expect("remove the test folder");
     }
 
     #[test]
     fn http_get_fails_the_source_on_an_error_status_or_no_server() {
-        let dir = temp_dir("download-http-fail");
+        let tmp = temp_dir("download-http-fail");
+        let dir = tmp.path();
         let out = dir.join("pg100.txt.part");
         let url = serve_once("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         let why = http_get(&url, &out).expect("nothing to write").unwrap_err();
@@ -268,17 +269,16 @@ mod tests {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         assert!(http_get(&format!("http://{closed}/"), &out).expect("nothing to write").is_err());
         assert!(!out.exists());
-        fs::remove_dir_all(&dir).expect("remove the test folder");
     }
 
     #[test]
     fn http_get_reports_a_file_it_cannot_write() {
-        let dir = temp_dir("download-http-write");
+        let tmp = temp_dir("download-http-write");
+        let dir = tmp.path();
         let out = dir.join("pg100.txt.part");
         fs::create_dir_all(&out).unwrap();
         let url = serve_once("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
         assert!(http_get(&url, &out).is_err());
-        fs::remove_dir_all(&dir).expect("remove the test folder");
     }
 
     #[test]

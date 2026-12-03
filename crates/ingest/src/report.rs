@@ -313,10 +313,11 @@ mod tests {
     #[test]
     fn dump_replaces_older_text_files() {
         let c = fixture_corpus();
-        let dir = temp_dir("dump");
+        let tmp = temp_dir("dump");
+        let dir = tmp.path();
         fs::write(dir.join("old.txt"), "stale").unwrap();
         fs::write(dir.join("notes.md"), "kept").unwrap();
-        write_dump(&c, "the summary", &dir).unwrap();
+        write_dump(&c, "the summary", dir).unwrap();
         assert!(!dir.join("old.txt").exists());
         assert!(dir.join("notes.md").exists());
         assert_eq!(fs::read_to_string(dir.join("summary.txt")).unwrap(), "the summary");
@@ -325,7 +326,6 @@ mod tests {
         assert!(romeo.lines().any(|l| l.contains("  S   1.1    SAMPSON")), "{romeo}");
         let sonnets = fs::read_to_string(dir.join("00-sonnets.txt")).unwrap();
         assert!(sonnets.lines().any(|l| l.contains("  T   §1 ")), "{sonnets}");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
