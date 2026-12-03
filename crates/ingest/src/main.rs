@@ -205,9 +205,15 @@ fn load_index(root: &Path) -> Result<Index, String> {
 mod test_support {
     use std::path::{Path, PathBuf};
 
+    use corpus::Corpus;
+
     /// The small modern-edition text (sonnets, part of Romeo and Juliet, Venus and Adonis).
     pub fn fixture_path() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../corpus/tests/fixtures/mini_pg100.txt")
+    }
+
+    pub fn fixture_corpus() -> Corpus {
+        Corpus::build(&std::fs::read_to_string(fixture_path()).expect("fixture"))
     }
 
     /// A fresh, empty directory for one test.
