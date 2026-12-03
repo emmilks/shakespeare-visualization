@@ -32,72 +32,71 @@ pub struct Trie {
     pub nodes: Vec<Node>,
 }
 
-impl Trie {
-    /// Builds the trie from the vocabulary and per-mode counts (`counts[m][word]`).
-    pub fn build(vocab: &[String], counts: &[Vec<u64>; 2]) -> Trie {
-        let mut nodes = vec![Node {
-            ch: '\0',
-            parent: 0,
-            depth: 0,
+impl Node {
+    fn new(ch: char, parent: NodeId, depth: u16) -> Node {
+        Node {
+            ch,
+            parent,
+            depth,
             children: Vec::new(),
             word: None,
             count: [0; 2],
             subtree_count: [0; 2],
             subtree_words: [0; 2],
-        }];
-        for (id, word) in vocab.iter().enumerate() {
-            if counts[1][id] == 0 {
-                continue;
-            }
-            let mut at: NodeId = 0;
-            for ch in word.chars() {
-                let found = {
-                    let kids = &nodes[at as usize].children;
-                    kids.binary_search_by(|&k| nodes[k as usize].ch.cmp(&ch))
-                };
-                at = match found {
-                    Ok(pos) => nodes[at as usize].children[pos],
-                    Err(pos) => {
-                        let new_id = nodes.len() as NodeId;
-                        let depth = nodes[at as usize].depth + 1;
-                        nodes.push(Node {
-                            ch,
-                            parent: at,
-                            depth,
-                            children: Vec::new(),
-                            word: None,
-                            count: [0; 2],
-                            subtree_count: [0; 2],
-                            subtree_words: [0; 2],
-                        });
-                        nodes[at as usize].children.insert(pos, new_id);
-                        new_id
-                    }
-                };
-            }
-            let node = &mut nodes[at as usize];
+        }
+    }
+}
+
+impl Trie {
+    /// Builds the trie from the vocabulary and per-mode counts (`counts[m][word]`).
+    pub fn build(vocab: &[String], counts: &[Vec<u64>; 2]) -> Trie {
+        let mut trie = Trie { nodes: vec![Node::new('\0', 0, 0)] };
+        for (id, word) in vocab.iter().enumerate().filter(|&(id, _)| counts[1][id] > 0) {
+            let at = word.chars().fold(0, |at, ch| trie.child_or_insert(at, ch));
+            let node = &mut trie.nodes[at as usize];
             node.word = Some(id as u32);
-            for m in 0..2 {
-                node.count[m] = counts[m][id];
+            node.count = [counts[0][id], counts[1][id]];
+        }
+        trie.accumulate();
+        trie
+    }
+
+    /// The child of `at` for `ch`, created if missing (children stay sorted).
+    fn child_or_insert(&mut self, at: NodeId, ch: char) -> NodeId {
+        let kids = &self.nodes[at as usize].children;
+        match kids.binary_search_by(|&k| self.nodes[k as usize].ch.cmp(&ch)) {
+            Ok(pos) => kids[pos],
+            Err(pos) => {
+                let new_id = self.nodes.len() as NodeId;
+                self.nodes.push(Node::new(ch, at, self.nodes[at as usize].depth + 1));
+                self.nodes[at as usize].children.insert(pos, new_id);
+                new_id
             }
         }
-        // Children always have larger ids than their parents, so one backwards
-        // pass accumulates every subtree.
-        for i in (0..nodes.len()).rev() {
+    }
+
+    /// Fills in `subtree_count` and `subtree_words`. Children always have larger ids
+    /// than their parents, so one backwards pass accumulates every subtree.
+    fn accumulate(&mut self) {
+        for i in (0..self.nodes.len()).rev() {
+            let node = &mut self.nodes[i];
             for m in 0..2 {
-                nodes[i].subtree_count[m] += nodes[i].count[m];
-                nodes[i].subtree_words[m] += u32::from(nodes[i].count[m] > 0);
+                node.subtree_count[m] += node.count[m];
+                node.subtree_words[m] += u32::from(node.count[m] > 0);
             }
             if i > 0 {
-                let (sc, sw) = (nodes[i].subtree_count, nodes[i].subtree_words);
-                let p = nodes[i].parent as usize;
-                for m in 0..2 {
-                    nodes[p].subtree_count[m] += sc[m];
-                    nodes[p].subtree_words[m] += sw[m];
-                }
+                self.add_to_parent(i);
             }
         }
-        Trie { nodes }
+    }
+
+    fn add_to_parent(&mut self, i: usize) {
+        let node = &self.nodes[i];
+        let (sc, sw, p) = (node.subtree_count, node.subtree_words, node.parent as usize);
+        for m in 0..2 {
+            self.nodes[p].subtree_count[m] += sc[m];
+            self.nodes[p].subtree_words[m] += sw[m];
+        }
     }
 
     pub fn node(&self, id: NodeId) -> &Node {
@@ -136,9 +135,9 @@ impl Trie {
         out
     }
 
-    /// Word ids in the subtree of `id` that are counted in mode `m`, in
-    /// alphabetical order.
-    pub fn words_under(&self, id: NodeId, m: usize) -> Vec<u32> {
+    /// Nodes in the subtree of `id` (inclusive) whose word is counted in mode `m`,
+    /// depth first: in alphabetical order, or with children in reverse order.
+    fn counted_words(&self, id: NodeId, m: usize, alphabetical: bool) -> Vec<NodeId> {
         let mut out = Vec::new();
         let mut stack = vec![id];
         while let Some(n) = stack.pop() {
@@ -146,29 +145,27 @@ impl Trie {
             if node.subtree_words[m] == 0 {
                 continue;
             }
-            if let (Some(w), true) = (node.word, node.count[m] > 0) {
-                out.push(w);
+            out.extend((node.word.is_some() && node.count[m] > 0).then_some(n));
+            let first = stack.len();
+            stack.extend(&node.children);
+            if alphabetical {
+                stack[first..].reverse();
             }
-            stack.extend(node.children.iter().rev());
         }
         out
+    }
+
+    /// Word ids in the subtree of `id` that are counted in mode `m`, in
+    /// alphabetical order.
+    pub fn words_under(&self, id: NodeId, m: usize) -> Vec<u32> {
+        self.counted_words(id, m, true).into_iter().filter_map(|n| self.nodes[n as usize].word).collect()
     }
 
     /// The most frequent words starting with `prefix`, most frequent first.
     pub fn completions(&self, prefix: &str, limit: usize, m: usize) -> Vec<(u32, u64)> {
         let Some(at) = self.find(prefix) else { return Vec::new() };
-        let mut found: Vec<(u32, u64)> = Vec::new();
-        let mut stack = vec![at];
-        while let Some(n) = stack.pop() {
-            let node = &self.nodes[n as usize];
-            if node.subtree_words[m] == 0 {
-                continue;
-            }
-            if let Some(w) = node.word.filter(|_| node.count[m] > 0) {
-                found.push((w, node.count[m]));
-            }
-            stack.extend(node.children.iter());
-        }
+        let nodes = self.counted_words(at, m, false).into_iter().map(|n| &self.nodes[n as usize]);
+        let mut found: Vec<(u32, u64)> = nodes.filter_map(|node| Some((node.word?, node.count[m]))).collect();
         found.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         found.truncate(limit);
         found
@@ -176,28 +173,12 @@ impl Trie {
 
     /// The longest word in the subtree of `id` (ties: more frequent first).
     pub fn longest_under(&self, id: NodeId, m: usize) -> Option<NodeId> {
-        let mut best: Option<NodeId> = None;
-        let mut stack = vec![id];
-        while let Some(n) = stack.pop() {
+        let key = |&n: &NodeId| {
             let node = &self.nodes[n as usize];
-            if node.subtree_words[m] == 0 {
-                continue;
-            }
-            if node.word.is_some() && node.count[m] > 0 {
-                let better = match best {
-                    None => true,
-                    Some(b) => {
-                        let bn = &self.nodes[b as usize];
-                        (node.depth, node.count[m]) > (bn.depth, bn.count[m])
-                    }
-                };
-                if better {
-                    best = Some(n);
-                }
-            }
-            stack.extend(node.children.iter());
-        }
-        best
+            std::cmp::Reverse((node.depth, node.count[m]))
+        };
+        // `min_by_key` keeps the first of equal keys, like a strict "better than" scan.
+        self.counted_words(id, m, false).into_iter().min_by_key(key)
     }
 
     /// Words within `max_dist` edits of `query` (insertions, deletions,
@@ -208,42 +189,62 @@ impl Trie {
         let q: Vec<char> = query.chars().collect();
         let first_row: Vec<usize> = (0..=q.len()).collect();
         let mut found: Vec<(u32, usize, u64)> = Vec::new();
-        // (node, previous row, row before that, previous trie character)
-        type Frame = (NodeId, Vec<usize>, Option<Vec<usize>>, char);
+        let roots = self.nodes[0].children.iter();
         let mut stack: Vec<Frame> =
-            self.nodes[0].children.iter().map(|&c| (c, first_row.clone(), None, '\0')).collect();
-        while let Some((n, prev, prev2, prev_ch)) = stack.pop() {
-            let node = &self.nodes[n as usize];
+            roots.map(|&c| Frame { node: c, prev: first_row.clone(), prev2: None, prev_ch: '\0' }).collect();
+        while let Some(frame) = stack.pop() {
+            let node = &self.nodes[frame.node as usize];
             if node.subtree_words[m] == 0 {
                 continue;
             }
-            let mut row = Vec::with_capacity(q.len() + 1);
-            row.push(prev[0] + 1);
-            for j in 1..=q.len() {
-                let cost = usize::from(q[j - 1] != node.ch);
-                let mut best = (row[j - 1] + 1).min(prev[j] + 1).min(prev[j - 1] + cost);
-                if let Some(pp) = &prev2 {
-                    if j > 1 && q[j - 1] == prev_ch && q[j - 2] == node.ch {
-                        best = best.min(pp[j - 2] + 1);
-                    }
-                }
-                row.push(best);
-            }
-            if let Some(w) = node.word.filter(|_| node.count[m] > 0) {
-                let d = row[q.len()];
-                if d <= max_dist && d > 0 {
-                    found.push((w, d, node.count[m]));
-                }
-            }
+            let row = frame.next_row(&q, node.ch);
+            let d = row[q.len()];
+            let close = (1..=max_dist).contains(&d);
+            found.extend(node.word.filter(|_| close && node.count[m] > 0).map(|w| (w, d, node.count[m])));
             if row.iter().min().is_some_and(|&best| best <= max_dist + 1) {
-                for &c in &node.children {
-                    stack.push((c, row.clone(), Some(prev.clone()), node.ch));
-                }
+                stack.extend(node.children.iter().map(|&c| frame.child(c, &row, node.ch)));
             }
         }
         found.sort_by(|a, b| a.1.cmp(&b.1).then(b.2.cmp(&a.2)).then(a.0.cmp(&b.0)));
         found.truncate(limit);
         found.into_iter().map(|(w, d, _)| (w, d)).collect()
+    }
+}
+
+/// A node still to visit in [`Trie::suggest`], with the edit-distance rows of its
+/// parent and grandparent.
+struct Frame {
+    node: NodeId,
+    prev: Vec<usize>,
+    prev2: Option<Vec<usize>>,
+    /// The parent's character.
+    prev_ch: char,
+}
+
+impl Frame {
+    /// This node's row of the Damerau–Levenshtein table against `q`, for trie character `ch`.
+    fn next_row(&self, q: &[char], ch: char) -> Vec<usize> {
+        let prev = &self.prev;
+        let mut row = Vec::with_capacity(q.len() + 1);
+        row.push(prev[0] + 1);
+        for j in 1..=q.len() {
+            let cost = usize::from(q[j - 1] != ch);
+            let best = (row[j - 1] + 1).min(prev[j] + 1).min(prev[j - 1] + cost);
+            row.push(best.min(self.swap_cost(q, ch, j)));
+        }
+        row
+    }
+
+    /// The cost of reaching column `j` by swapping two adjacent letters (`usize::MAX` if they don't match).
+    fn swap_cost(&self, q: &[char], ch: char, j: usize) -> usize {
+        match &self.prev2 {
+            Some(pp) if j > 1 && q[j - 1] == self.prev_ch && q[j - 2] == ch => pp[j - 2] + 1,
+            _ => usize::MAX,
+        }
+    }
+
+    fn child(&self, node: NodeId, row: &[usize], ch: char) -> Frame {
+        Frame { node, prev: row.to_vec(), prev2: Some(self.prev.clone()), prev_ch: ch }
     }
 }
 
