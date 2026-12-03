@@ -8,6 +8,7 @@ use crate::json::Json;
 use crate::segment::Kind;
 use crate::tokenize::{normalize_query, tokenize_spans};
 use crate::trie::NodeId;
+use crate::works::Genre;
 
 /// Bins in the position-within-play histogram.
 pub const POSITION_BINS: usize = 20;
@@ -63,28 +64,47 @@ pub enum Resolved {
 pub fn resolve(ix: &Index, raw: &str, include_stage: bool) -> Resolved {
     let m = mode(include_stage);
     let text = normalize_query(raw);
-    let not_found = |stage_only: bool| {
-        let max = if text.chars().count() <= 4 { 1 } else { 2 };
-        let suggestions = if text.is_empty() {
-            Vec::new()
-        } else {
-            ix.trie.suggest(&text, max, 5, m).into_iter().map(|(w, _)| ix.corpus.vocab[w as usize].clone()).collect()
-        };
-        Resolved::NotFound { query: text.clone(), suggestions, stage_only }
-    };
-    if text.is_empty() || text.contains(char::is_whitespace) {
-        return not_found(false);
+    match find_counted(ix, &text, m) {
+        Ok(node) => Resolved::Found(query_at(ix, text, node, m)),
+        Err(stage_only) => not_found(ix, text, m, stage_only),
     }
-    let Some(node) = ix.trie.find(&text) else { return not_found(false) };
-    let n = ix.trie.node(node);
-    if n.subtree_words[m] == 0 {
-        return not_found(m == 0 && n.subtree_words[1] > 0);
-    }
-    let is_word = n.word.is_some() && n.count[m] > 0;
-    let words = if is_word { vec![n.word.unwrap()] } else { ix.trie.words_under(node, m) };
-    Resolved::Found(Query { text, node, is_word, words })
 }
 
+/// The trie node for `text` if it has words counted in mode `m`; otherwise whether
+/// the text only occurs in speaker names or stage directions.
+fn find_counted(ix: &Index, text: &str, m: usize) -> Result<NodeId, bool> {
+    if text.is_empty() || text.contains(char::is_whitespace) {
+        return Err(false);
+    }
+    let node = ix.trie.find(text).ok_or(false)?;
+    let n = ix.trie.node(node);
+    if n.subtree_words[m] == 0 {
+        return Err(m == 0 && n.subtree_words[1] > 0);
+    }
+    Ok(node)
+}
+
+/// A word if one ends at `node` (and is counted), otherwise every word under the prefix.
+fn query_at(ix: &Index, text: String, node: NodeId, m: usize) -> Query {
+    let n = ix.trie.node(node);
+    let word = n.word.filter(|_| n.count[m] > 0);
+    let words = match word {
+        Some(w) => vec![w],
+        None => ix.trie.words_under(node, m),
+    };
+    Query { text, node, is_word: word.is_some(), words }
+}
+
+/// Not found, with close words (one edit for short queries, two for longer ones).
+fn not_found(ix: &Index, text: String, m: usize, stage_only: bool) -> Resolved {
+    let max = if text.chars().count() <= 4 { 1 } else { 2 };
+    let suggestions = if text.is_empty() {
+        Vec::new()
+    } else {
+        ix.trie.suggest(&text, max, 5, m).into_iter().map(|(w, _)| ix.corpus.vocab[w as usize].clone()).collect()
+    };
+    Resolved::NotFound { query: text, suggestions, stage_only }
+}
 // ---------------------------------------------------------------------------
 // Result types
 // ---------------------------------------------------------------------------
@@ -212,91 +232,14 @@ pub fn location(ix: &Index, token: u32) -> Location {
 
 pub fn compute(ix: &Index, q: &Query, include_stage: bool) -> Stats {
     let m = mode(include_stage);
-    let seg = &ix.corpus.seg;
     let positions = ix.positions(&q.words, m);
     let f = positions.len() as u64;
     let n = ix.totals[m];
-
-    // Words under a prefix.
-    let mut words: Vec<(String, u64)> =
-        q.words.iter().map(|&w| (ix.corpus.vocab[w as usize].clone(), ix.counts[m][w as usize])).collect();
-    words.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    words.truncate(50);
-
-    // By work, genre; dispersion.
-    let mut per_work = vec![0u64; seg.works.len()];
-    let mut per_speaker: HashMap<u32, u64> = HashMap::new();
-    let mut histogram = vec![0u64; POSITION_BINS];
-    for &t in &positions {
-        let chunk = &seg.chunks[ix.corpus.token_chunk[t as usize] as usize];
-        let w = chunk.work as usize;
-        per_work[w] += 1;
-        if ix.token_kind[t as usize] == Kind::Text {
-            if let Some(sp) = chunk.speaker {
-                *per_speaker.entry(sp).or_default() += 1;
-            }
-        }
-        if ix.is_play(w) {
-            let (start, end) = ix.work_ranges[w];
-            let frac = f64::from(t - start) / f64::from((end - start).max(1));
-            histogram[((frac * POSITION_BINS as f64) as usize).min(POSITION_BINS - 1)] += 1;
-        }
-    }
-    let by_work: Vec<WorkCount> = (0..seg.works.len())
-        .map(|w| {
-            let tokens = ix.work_totals[m][w];
-            WorkCount { work: w as u16, count: per_work[w], tokens, per_10k: rate(per_work[w], tokens, 10_000.0) }
-        })
-        .collect();
-    let mut genre_counts = [0u64; 5];
-    for (w, work) in seg.works.iter().enumerate() {
-        genre_counts[genre_index(work.genre)] += per_work[w];
-    }
-    let by_genre: Vec<GenreCount> = GENRES
-        .iter()
-        .enumerate()
-        .map(|(i, g)| {
-            let tokens = ix.genre_totals[m][i];
-            GenreCount { genre: g.as_str(), count: genre_counts[i], tokens, per_10k: rate(genre_counts[i], tokens, 10_000.0) }
-        })
-        .collect();
-    let works_containing = per_work.iter().filter(|&&c| c > 0).count() as u32;
-    let dispersion_dp = if f == 0 || n == 0 {
-        0.0
-    } else {
-        0.5 * (0..seg.works.len())
-            .map(|w| (per_work[w] as f64 / f as f64 - ix.work_totals[m][w] as f64 / n as f64).abs())
-            .sum::<f64>()
-    };
-
-    // Speakers.
-    let speaker_row = |sp: u32, count: u64| {
-        let s = &seg.speakers[sp as usize];
-        let total = ix.speaker_totals[sp as usize];
-        SpeakerCount {
-            name: s.name.clone(),
-            work_short: seg.works[s.work as usize].short.clone(),
-            count,
-            speaker_words: total,
-            per_1k: rate(count, total, 1000.0),
-        }
-    };
-    let mut speakers: Vec<(u32, u64)> = per_speaker.into_iter().collect();
-    speakers.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    let top_speakers = speakers.iter().take(10).map(|&(sp, c)| speaker_row(sp, c)).collect();
-    let mut by_rate: Vec<SpeakerCount> = speakers
-        .iter()
-        .filter(|&&(sp, _)| ix.speaker_totals[sp as usize] >= MIN_SPEAKER_WORDS)
-        .map(|&(sp, c)| speaker_row(sp, c))
-        .collect();
-    by_rate.sort_by(|a, b| b.per_1k.total_cmp(&a.per_1k).then(b.count.cmp(&a.count)));
-    by_rate.truncate(10);
-
+    let occ = Occurrences::tally(ix, &positions);
+    let works_containing = occ.per_work.iter().filter(|&&c| c > 0).count() as u32;
+    let (top_speakers, top_speakers_by_rate) = speaker_tables(ix, &occ.per_speaker);
     let rank = q.is_word.then(|| ix.rank[m][q.words[0] as usize]);
     let vocab_size = ix.vocab_size[m];
-    let unique_work = (works_containing == 1)
-        .then(|| per_work.iter().position(|&c| c > 0).map(|w| seg.works[w].short.clone()))
-        .flatten();
 
     Stats {
         query: q.text.clone(),
@@ -309,21 +252,129 @@ pub fn compute(ix: &Index, q: &Query, include_stage: bool) -> Stats {
         vocab_size,
         top_percent: rank.map(|r| 100.0 * f64::from(r) / f64::from(vocab_size.max(1))),
         distinct_words: q.words.len() as u32,
-        words,
-        by_work,
-        by_genre,
+        words: prefix_words(ix, q, m),
+        by_work: by_work(ix, &occ.per_work, m),
+        by_genre: by_genre(ix, &occ.per_work, m),
         works_containing,
-        dispersion_dp,
+        dispersion_dp: dispersion(ix, &occ.per_work, m),
         top_speakers,
-        top_speakers_by_rate: by_rate,
+        top_speakers_by_rate,
         collocates: collocates(ix, q, &positions, m, 20, true),
         collocates_all: collocates(ix, q, &positions, m, 20, false),
-        position_histogram: histogram,
+        position_histogram: occ.histogram,
         trie: trie_facts(ix, q, m),
         first: positions.first().map(|&t| location(ix, t)),
         last: positions.last().map(|&t| location(ix, t)),
         hapax: f == 1,
-        unique_work,
+        unique_work: (works_containing == 1).then(|| only_work(ix, &occ.per_work)).flatten(),
+    }
+}
+
+/// Where the occurrences are: per work, per speaker (spoken text only), and by position within plays.
+struct Occurrences {
+    per_work: Vec<u64>,
+    per_speaker: HashMap<u32, u64>,
+    histogram: Vec<u64>,
+}
+
+impl Occurrences {
+    fn tally(ix: &Index, positions: &[u32]) -> Occurrences {
+        let seg = &ix.corpus.seg;
+        let mut o =
+            Occurrences { per_work: vec![0; seg.works.len()], per_speaker: HashMap::new(), histogram: vec![0; POSITION_BINS] };
+        for &t in positions {
+            let chunk = &seg.chunks[ix.corpus.token_chunk[t as usize] as usize];
+            let w = chunk.work as usize;
+            o.per_work[w] += 1;
+            if let (Kind::Text, Some(sp)) = (ix.token_kind[t as usize], chunk.speaker) {
+                *o.per_speaker.entry(sp).or_default() += 1;
+            }
+            if ix.is_play(w) {
+                o.histogram[position_bin(ix, w, t)] += 1;
+            }
+        }
+        o
+    }
+}
+
+/// Which of the [`POSITION_BINS`] equal parts of play `w` token `t` falls in.
+fn position_bin(ix: &Index, w: usize, t: u32) -> usize {
+    let (start, end) = ix.work_ranges[w];
+    let frac = f64::from(t - start) / f64::from((end - start).max(1));
+    ((frac * POSITION_BINS as f64) as usize).min(POSITION_BINS - 1)
+}
+
+/// The query's words (a prefix has many), most frequent first, at most 50.
+fn prefix_words(ix: &Index, q: &Query, m: usize) -> Vec<(String, u64)> {
+    let mut words: Vec<(String, u64)> =
+        q.words.iter().map(|&w| (ix.corpus.vocab[w as usize].clone(), ix.counts[m][w as usize])).collect();
+    words.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    words.truncate(50);
+    words
+}
+
+fn by_work(ix: &Index, per_work: &[u64], m: usize) -> Vec<WorkCount> {
+    let row = |(w, &count): (usize, &u64)| {
+        let tokens = ix.work_totals[m][w];
+        WorkCount { work: w as u16, count, tokens, per_10k: rate(count, tokens, 10_000.0) }
+    };
+    per_work.iter().enumerate().map(row).collect()
+}
+
+fn by_genre(ix: &Index, per_work: &[u64], m: usize) -> Vec<GenreCount> {
+    let mut genre_counts = [0u64; 5];
+    for (w, work) in ix.corpus.seg.works.iter().enumerate() {
+        genre_counts[genre_index(work.genre)] += per_work[w];
+    }
+    let row = |(i, g): (usize, &Genre)| {
+        let tokens = ix.genre_totals[m][i];
+        GenreCount { genre: g.as_str(), count: genre_counts[i], tokens, per_10k: rate(genre_counts[i], tokens, 10_000.0) }
+    };
+    GENRES.iter().enumerate().map(row).collect()
+}
+
+/// Gries' DP: half the sum of differences between each work's share of the
+/// occurrences and its share of the corpus.
+fn dispersion(ix: &Index, per_work: &[u64], m: usize) -> f64 {
+    let f: u64 = per_work.iter().sum();
+    let n = ix.totals[m];
+    if f == 0 || n == 0 {
+        return 0.0;
+    }
+    let diff = |(w, &c): (usize, &u64)| (c as f64 / f as f64 - ix.work_totals[m][w] as f64 / n as f64).abs();
+    0.5 * per_work.iter().enumerate().map(diff).sum::<f64>()
+}
+
+/// The short title of the first work with an occurrence.
+fn only_work(ix: &Index, per_work: &[u64]) -> Option<String> {
+    per_work.iter().position(|&c| c > 0).map(|w| ix.corpus.seg.works[w].short.clone())
+}
+
+/// The top 10 speakers by count, and by rate among speakers with at least [`MIN_SPEAKER_WORDS`] words.
+fn speaker_tables(ix: &Index, per_speaker: &HashMap<u32, u64>) -> (Vec<SpeakerCount>, Vec<SpeakerCount>) {
+    let mut speakers: Vec<(u32, u64)> = per_speaker.iter().map(|(&sp, &c)| (sp, c)).collect();
+    speakers.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let top = speakers.iter().take(10).map(|&(sp, c)| speaker_row(ix, sp, c)).collect();
+    let mut by_rate: Vec<SpeakerCount> = speakers
+        .iter()
+        .filter(|&&(sp, _)| ix.speaker_totals[sp as usize] >= MIN_SPEAKER_WORDS)
+        .map(|&(sp, c)| speaker_row(ix, sp, c))
+        .collect();
+    by_rate.sort_by(|a, b| b.per_1k.total_cmp(&a.per_1k).then(b.count.cmp(&a.count)));
+    by_rate.truncate(10);
+    (top, by_rate)
+}
+
+fn speaker_row(ix: &Index, sp: u32, count: u64) -> SpeakerCount {
+    let seg = &ix.corpus.seg;
+    let s = &seg.speakers[sp as usize];
+    let total = ix.speaker_totals[sp as usize];
+    SpeakerCount {
+        name: s.name.clone(),
+        work_short: seg.works[s.work as usize].short.clone(),
+        count,
+        speaker_words: total,
+        per_1k: rate(count, total, 1000.0),
     }
 }
 
