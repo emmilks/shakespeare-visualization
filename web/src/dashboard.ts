@@ -105,7 +105,7 @@ export class Dashboard {
       panel("works", "Where it’s used", "Occurrences per 10,000 words, highest first", this.works(s)),
       moreArea(open),
     ].join("");
-    this.el.querySelector<HTMLDetailsElement>("#more")!.addEventListener("toggle", (ev) => this.onToggleMore(ev));
+    this.el.querySelector<HTMLDetailsElement>("#more")?.addEventListener("toggle", (ev) => this.onToggleMore(ev));
     this.width = this.el.clientWidth;
     void this.loadLines();
     if (open) void this.loadMore();
@@ -215,8 +215,8 @@ export class Dashboard {
 
   private onClick(ev: MouseEvent): void {
     const t = ev.target as HTMLElement;
-    const word = t.closest<HTMLElement>("[data-word]");
-    if (word) return this.events.search(word.dataset.word!);
+    const word = t.closest<HTMLElement>("[data-word]")?.dataset.word;
+    if (word !== undefined) return this.events.search(word);
     const s = this.stats;
     if (!s) return;
     // The buttons that change what the dashboard shows.

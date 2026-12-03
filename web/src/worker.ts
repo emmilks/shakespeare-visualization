@@ -34,9 +34,9 @@ function call(ex: Explorer, { method, args }: Request): string {
   return METHODS[method](ex, args);
 }
 
-function answer(req: Request): void {
+function answer(ex: Explorer, req: Request): void {
   try {
-    const result: unknown = JSON.parse(call(explorer!, req));
+    const result: unknown = JSON.parse(call(ex, req));
     self.postMessage({ id: req.id, result });
   } catch (e) {
     self.postMessage({ id: req.id, error: String(e instanceof Error ? e.message : e) });
@@ -44,7 +44,7 @@ function answer(req: Request): void {
 }
 
 self.onmessage = (ev: MessageEvent<Request>) => {
-  if (explorer) answer(ev.data);
+  if (explorer) answer(explorer, ev.data);
   else queue.push(ev.data);
 };
 
@@ -54,12 +54,13 @@ async function start(): Promise<void> {
   if (!res.ok) throw new Error(`corpus.bin: HTTP ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   const t1 = performance.now();
-  explorer = new Explorer(bytes);
+  const ex = new Explorer(bytes);
+  explorer = ex;
   const t2 = performance.now();
   self.postMessage({
     ready: { fetchMs: Math.round(t1 - t0), indexMs: Math.round(t2 - t1), bytes: bytes.length },
   });
-  for (const req of queue.splice(0)) answer(req);
+  for (const req of queue.splice(0)) answer(ex, req);
 }
 
 start().catch((e) => {

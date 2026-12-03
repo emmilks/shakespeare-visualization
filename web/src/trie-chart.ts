@@ -284,7 +284,7 @@ export class TrieChart {
   /** Where a new node or link starts its transition: its parent's old (or new) position. */
   private startOf(n: Node, pos: Map<string, XY>): XY {
     const pk = parentKey(n);
-    return this.prev.get(pk) ?? pos.get(pk) ?? pos.get(keyOf(n.data))!;
+    return this.prev.get(pk) ?? pos.get(pk) ?? pos.get(keyOf(n.data)) ?? [0, 0];
   }
 
   private drawLinks(links: Link[], pos: Map<string, XY>, t: Transition): void {

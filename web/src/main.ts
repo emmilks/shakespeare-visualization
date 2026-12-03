@@ -11,7 +11,12 @@ const api = new Api();
 // Kept on window for trying queries from the console, e.g. `await api.stats("love")`.
 (window as unknown as { api: Api }).api = api;
 
-const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+/** The page element matching `sel`; index.html always has it. */
+function $<T extends HTMLElement>(sel: string): T {
+  const el = document.querySelector<T>(sel);
+  if (!el) throw new Error(`index.html has no ${sel}`);
+  return el;
+}
 const form = $<HTMLFormElement>("#search");
 const input = $<HTMLInputElement>("#q");
 const datalist = $<HTMLDataListElement>("#completions");

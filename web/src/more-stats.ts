@@ -91,9 +91,10 @@ function positionChart(s: Stats, width: number) {
 
 function timeChart(s: Stats, summary: Summary, width: number) {
   const works = summary.works;
-  const data = s.by_work
-    .filter((d) => works[d.work]?.year && d.tokens > 0)
-    .map((d) => ({ ...d, title: works[d.work].short, genre: works[d.work].genre, year: works[d.work].year! }));
+  const data = s.by_work.flatMap((d) => {
+    const w = works[d.work];
+    return w?.year && d.tokens > 0 ? [{ ...d, title: w.short, genre: w.genre, year: w.year }] : [];
+  });
   return Plot.plot({
     width,
     style,
