@@ -53,6 +53,14 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
      starts or reuses the dev server.
 4. **Commit only when everything is clean and green**, with a descriptive message that lists what changed and the checks
    that passed. If anything fails or a warning can't be fixed without touching tests, stop and report it; don't commit.
+5. **Keep commits small** (agreed 2026-12-02):
+   - Commit as you go, after each logical step; don't do all the work and commit at the end.
+   - Before starting a multi-part task, list the commits you plan to make.
+   - Each commit is one logical change that builds and passes the checks above on its own.
+   - Aim for under ~300 changed lines per commit (excluding lockfiles and generated files); break bigger steps down.
+   - Keep refactors, renames, moves and formatting in separate commits from behavior changes.
+   - Put tests in the same commit as the code they cover.
+   - Never use `git commit --no-verify`.
 
 `npm run check` (in `web/`) runs steps 1 and 3 in order and stops at the first failure. Update the test counts above
 when tests are added. A fresh checkout needs `npm install` and `npm run build:data` first (rebuilds `corpus.bin` and
