@@ -39,41 +39,39 @@ impl Json {
             Json::Null => out.push_str("null"),
             Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
             Json::Int(i) => out.push_str(&i.to_string()),
-            Json::Num(f) => {
-                if f.fract() == 0.0 && f.abs() < 1e15 {
-                    out.push_str(&format!("{}", *f as i64));
-                } else {
-                    let s = format!("{:.5e}", f);
-                    // Parse back to drop trailing noise, then print the shortest form.
-                    let v: f64 = s.parse().unwrap_or(*f);
-                    out.push_str(&format!("{v}"));
-                }
-            }
+            Json::Num(f) => write_num(*f, out),
             Json::Str(s) => write_str(s, out),
-            Json::Arr(items) => {
-                out.push('[');
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    item.write(out);
-                }
-                out.push(']');
-            }
-            Json::Obj(fields) => {
-                out.push('{');
-                for (i, (k, v)) in fields.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    write_str(k, out);
-                    out.push(':');
-                    v.write(out);
-                }
-                out.push('}');
-            }
+            Json::Arr(items) => write_seq(out, ['[', ']'], items, |item, out| item.write(out)),
+            Json::Obj(fields) => write_seq(out, ['{', '}'], fields, |(k, v), out| {
+                write_str(k, out);
+                out.push(':');
+                v.write(out);
+            }),
         }
     }
+}
+
+fn write_num(f: f64, out: &mut String) {
+    if f.fract() == 0.0 && f.abs() < 1e15 {
+        out.push_str(&format!("{}", f as i64));
+    } else {
+        let s = format!("{:.5e}", f);
+        // Parse back to drop trailing noise, then print the shortest form.
+        let v: f64 = s.parse().unwrap_or(f);
+        out.push_str(&format!("{v}"));
+    }
+}
+
+/// Comma-separated items between two brackets.
+fn write_seq<T>(out: &mut String, [open, close]: [char; 2], items: &[T], mut each: impl FnMut(&T, &mut String)) {
+    out.push(open);
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        each(item, out);
+    }
+    out.push(close);
 }
 
 /// Compact JSON text; `json.to_string()` gives the string for `JSON.parse`.

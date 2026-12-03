@@ -121,6 +121,38 @@ impl Picked {
         self.roles.insert(id, role);
         true
     }
+
+    /// Adds up to `limit` of `parent`'s strongest children (other than `skip`) until the
+    /// budget runs out. Returns the children that are in.
+    fn add_ranked(&mut self, trie: &Trie, parent: NodeId, m: usize, limit: usize, skip: Option<NodeId>, role: Role) -> Vec<NodeId> {
+        let mut added = Vec::new();
+        for c in ranked_children(trie, parent, m).into_iter().filter(|&c| Some(c) != skip).take(limit) {
+            if !self.add(c, role) {
+                break;
+            }
+            added.push(c);
+        }
+        added
+    }
+
+    /// Descendants of `target`, breadth first, so the budget fills shallow levels.
+    fn add_descendants(&mut self, trie: &Trie, target: NodeId, m: usize, opts: &ViewOpts) {
+        let mut level = vec![target];
+        for _ in 0..opts.depth {
+            let mut next = Vec::new();
+            for &n in &level {
+                next.extend(self.add_ranked(trie, n, m, opts.children, None, Role::Descendant));
+            }
+            level = next;
+        }
+    }
+
+    /// Siblings along the path, closest to the target first.
+    fn add_siblings(&mut self, trie: &Trie, path: &[NodeId], m: usize, limit: usize) {
+        for w in path.windows(2).rev() {
+            self.add_ranked(trie, w[0], m, limit, Some(w[1]), Role::Sibling);
+        }
+    }
 }
 
 /// The focused subtree for `query` in mode `m` (0 = spoken text only).
@@ -133,35 +165,13 @@ pub fn trie_view(trie: &Trie, query: &str, m: usize, opts: &ViewOpts) -> Json {
         picked.add(p, if p == target { Role::Target } else { Role::Path });
     }
 
-    // Descendants first (breadth first, so the budget fills shallow levels),
-    // keeping room for the siblings along the path.
+    // Descendants first, keeping room for the siblings along the path.
     let sibling_room = (path.len() - 1) * opts.siblings;
     let saved_max = picked.max;
     picked.max = saved_max.saturating_sub(sibling_room).max(path.len());
-    let mut level = vec![target];
-    for _ in 0..opts.depth {
-        let mut next = Vec::new();
-        for &n in &level {
-            for c in ranked_children(trie, n, m).into_iter().take(opts.children) {
-                if !picked.add(c, Role::Descendant) {
-                    break;
-                }
-                next.push(c);
-            }
-        }
-        level = next;
-    }
+    picked.add_descendants(trie, target, m, opts);
     picked.max = saved_max;
-
-    // Siblings along the path, closest to the target first.
-    for w in path.windows(2).rev() {
-        let (parent, on_path) = (w[0], w[1]);
-        for c in ranked_children(trie, parent, m).into_iter().filter(|&c| c != on_path).take(opts.siblings) {
-            if !picked.add(c, Role::Sibling) {
-                break;
-            }
-        }
-    }
+    picked.add_siblings(trie, &path, m, opts.siblings);
 
     let node_count = picked.roles.len();
     let root = render(trie, 0, String::new(), m, &picked.roles, Some(target));
