@@ -1,6 +1,5 @@
 //! `corpus.bin`: the segmented, tokenized corpus in a compact binary form for
-//! the browser. Hand-rolled (no serde) to keep the crate dependency-free and
-//! the WASM small.
+//! the browser. Hand-rolled to keep the WASM small.
 //!
 //! Layout (all integers LEB128 varints unless noted):
 //! ```text
@@ -30,78 +29,50 @@ const MAGIC: &[u8] = b"SHAKESPEARE-CORPUS";
 const VERSION: u64 = 1;
 
 /// Why `corpus.bin` couldn't be read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum FormatError {
     /// The file doesn't start with the magic string.
+    #[error("not a corpus.bin file (bad magic)")]
     NotCorpusBin,
     /// Written by another version of this format.
+    #[error("corpus.bin version {0}, expected {expected}; rerun `cargo run -p ingest`", expected = VERSION)]
     Version(u64),
+    #[error("corpus.bin is truncated")]
     Truncated,
+    #[error("corpus.bin: varint too long")]
     VarintTooLong,
+    #[error("corpus.bin: value out of range")]
     ValueOutOfRange,
+    #[error("corpus.bin: implausible length")]
     ImplausibleLength,
-    BadUtf8(std::str::Utf8Error),
+    #[error("corpus.bin: bad UTF-8: {0}")]
+    BadUtf8(#[source] std::str::Utf8Error),
     /// A one-byte enum code (`what`: kind, genre, work kind, edition) that isn't defined.
-    BadCode {
-        what: &'static str,
-        code: u8,
-    },
+    #[error("bad {what} {code}")]
+    BadCode { what: &'static str, code: u8 },
     /// A number too large for its field (the message names the field).
+    #[error("{0}")]
     BadField(&'static str),
-    LineCount {
-        expected: usize,
-        found: usize,
-    },
+    #[error("corpus.bin: expected {expected} lines, found {found}")]
+    LineCount { expected: usize, found: usize },
+    #[error("corpus.bin: token refers to an unknown word")]
     UnknownWord,
+    #[error("corpus.bin: unexpected trailing bytes")]
     TrailingBytes,
+    #[error("corpus.bin: chunk token counts do not match the token list")]
     ChunkTokenCounts,
+    #[error("corpus.bin: chunk line out of range")]
     ChunkLine,
+    #[error("corpus.bin: chunk offset out of range")]
     ChunkOffset,
     /// The text contains a word the stored vocabulary lacks.
+    #[error("corpus.bin: word {0:?} missing from vocabulary")]
     MissingWord(String),
     /// The stored tokens differ from re-tokenizing the text, at this word.
+    #[error("corpus.bin does not match this tokenizer (at {0:?}); rerun `cargo run -p ingest`")]
     TokenizerMismatch(String),
+    #[error("corpus.bin: token count does not match the text")]
     TokenCount,
-}
-
-impl std::fmt::Display for FormatError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            FormatError::NotCorpusBin => write!(f, "not a corpus.bin file (bad magic)"),
-            FormatError::Version(v) => {
-                write!(f, "corpus.bin version {v}, expected {VERSION}; rerun `cargo run -p ingest`")
-            }
-            FormatError::Truncated => write!(f, "corpus.bin is truncated"),
-            FormatError::VarintTooLong => write!(f, "corpus.bin: varint too long"),
-            FormatError::ValueOutOfRange => write!(f, "corpus.bin: value out of range"),
-            FormatError::ImplausibleLength => write!(f, "corpus.bin: implausible length"),
-            FormatError::BadUtf8(e) => write!(f, "corpus.bin: bad UTF-8: {e}"),
-            FormatError::BadCode { what, code } => write!(f, "bad {what} {code}"),
-            FormatError::BadField(what) => write!(f, "{what}"),
-            FormatError::LineCount { expected, found } => {
-                write!(f, "corpus.bin: expected {expected} lines, found {found}")
-            }
-            FormatError::UnknownWord => write!(f, "corpus.bin: token refers to an unknown word"),
-            FormatError::TrailingBytes => write!(f, "corpus.bin: unexpected trailing bytes"),
-            FormatError::ChunkTokenCounts => write!(f, "corpus.bin: chunk token counts do not match the token list"),
-            FormatError::ChunkLine => write!(f, "corpus.bin: chunk line out of range"),
-            FormatError::ChunkOffset => write!(f, "corpus.bin: chunk offset out of range"),
-            FormatError::MissingWord(w) => write!(f, "corpus.bin: word {w:?} missing from vocabulary"),
-            FormatError::TokenizerMismatch(w) => {
-                write!(f, "corpus.bin does not match this tokenizer (at {w:?}); rerun `cargo run -p ingest`")
-            }
-            FormatError::TokenCount => write!(f, "corpus.bin: token count does not match the text"),
-        }
-    }
-}
-
-impl std::error::Error for FormatError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            FormatError::BadUtf8(e) => Some(e),
-            _ => None,
-        }
-    }
 }
 
 type Result<T> = std::result::Result<T, FormatError>;
