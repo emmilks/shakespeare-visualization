@@ -72,18 +72,11 @@ fn http_get(url: &str, out: &Path) -> io::Result<Result<(), String>> {
 /// other URLs are skipped.
 fn download(path: &Path, urls: &[&'static str], fetch: &mut Fetch) -> Result<()> {
     let tmp = temp_path(path)?;
-    let mut failed_hosts: Vec<&str> = Vec::new();
-    let mut errors: Vec<String> = Vec::new();
-    for &url in urls {
-        let h = host(url);
-        if failed_hosts.contains(&h) {
-            println!("Skipping {url} ({h} already failed)");
-        } else if attempt(url, path, &tmp, fetch, &mut errors)? {
-            return Ok(());
-        } else {
-            failed_hosts.push(h);
-        }
+    let mut sources = Sources { path, tmp: &tmp, fetch, errors: Vec::new(), failed_hosts: Vec::new() };
+    if sources.try_all(urls)? {
+        return Ok(());
     }
+    let errors = sources.errors;
     remove_part(&tmp)?;
     Err(anyhow!(
         "all download sources failed:\n  {}\nDownload {MANUAL_URL} by hand and save it as {}",
@@ -111,14 +104,58 @@ fn remove_part(tmp: &Path) -> Result<()> {
 /// Fetches `url` into `tmp` and, if it looks complete, moves it to `path` and notes the
 /// source next to it (`true`). A failed source is noted in `errors` (`false`); an error
 /// stops everything.
-fn attempt(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch, errors: &mut Vec<String>) -> Result<bool> {
-    let mut fail = |why: String| {
-        println!("  {why}; trying the next source");
-        errors.push(format!("{url}: {why}"));
+/// The sources of one download: where it goes, how to fetch, and what failed so far.
+struct Sources<'a, 'f> {
+    path: &'a Path,
+    tmp: &'a Path,
+    fetch: &'a mut Fetch<'f>,
+    /// One line per failed source.
+    errors: Vec<String>,
+    failed_hosts: Vec<&'static str>,
+}
+
+impl Sources<'_, '_> {
+    /// Tries the URLs in order until one is saved; whether one was.
+    fn try_all(&mut self, urls: &[&'static str]) -> Result<bool> {
+        for &url in urls {
+            if self.try_source(url)? {
+                return Ok(true);
+            }
+        }
         Ok(false)
-    };
-    // stdout is line-buffered, so this line shows before the download starts.
-    println!("Downloading {url} ...");
+    }
+
+    /// Tries `url` unless its host already failed; whether it was saved.
+    fn try_source(&mut self, url: &'static str) -> Result<bool> {
+        let h = host(url);
+        if self.failed_hosts.contains(&h) {
+            println!("Skipping {url} ({h} already failed)");
+            return Ok(false);
+        }
+        let saved = self.attempt(url)?;
+        if !saved {
+            self.failed_hosts.push(h);
+        }
+        Ok(saved)
+    }
+
+    /// Downloads `url` and saves it as the text; `false` when this source failed.
+    fn attempt(&mut self, url: &str) -> Result<bool> {
+        // stdout is line-buffered, so this line shows before the download starts.
+        println!("Downloading {url} ...");
+        match fetch_part(url, self.path, self.tmp, self.fetch)? {
+            Ok(size) => save(url, self.path, self.tmp, size).map(|()| true),
+            Err(why) => {
+                println!("  {why}; trying the next source");
+                self.errors.push(format!("{url}: {why}"));
+                Ok(false)
+            }
+        }
+    }
+}
+
+/// Fetches `url` into `tmp`: its size, or why this source failed (an error, or too small to be the text).
+fn fetch_part(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch) -> Result<Result<u64, String>> {
     remove_part(tmp)?;
     // The download can't be saved: no other source would do better. A partial file is
     // removed by the next run.
@@ -129,18 +166,25 @@ fn attempt(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch, errors: &mut V
             path.display()
         )
     })?;
-    if let Err(why) = fetched {
-        return fail(why);
-    }
+    Ok(fetched.and_then(|()| complete_size(tmp)))
+}
+
+/// The size of the downloaded file, or why it can't be the complete works.
+fn complete_size(tmp: &Path) -> std::result::Result<u64, String> {
     let size = fs::metadata(tmp).map(|m| m.len()).unwrap_or(0);
     if size < MIN_BYTES {
-        return fail(format!("got only {size} bytes, probably an error page"));
+        return Err(format!("got only {size} bytes, probably an error page"));
     }
+    Ok(size)
+}
+
+/// Moves the download into place and notes where it came from.
+fn save(url: &str, path: &Path, tmp: &Path, size: u64) -> Result<()> {
     fs::rename(tmp, path).with_context(|| format!("saving {}", path.display()))?;
     let note = path.with_extension("source.txt");
     fs::write(&note, format!("{url}\n")).with_context(|| format!("writing {}", note.display()))?;
     println!("Saved {} ({:.1} MB) from {url}", path.display(), size as f64 / 1e6);
-    Ok(true)
+    Ok(())
 }
 
 #[cfg(test)]

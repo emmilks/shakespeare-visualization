@@ -221,19 +221,21 @@ pub fn write_dump(c: &Corpus, summary: &str, dir: &Path) -> std::io::Result<()> 
     fs::create_dir_all(dir)?;
     remove_old_dump(dir)?;
     fs::write(dir.join("summary.txt"), summary)?;
-    for (w, body) in c.seg.works.iter().zip(work_dumps(&c.seg)) {
-        fs::write(dir.join(format!("{:02}-{}.txt", w.id, slug(&w.short))), body)?;
-    }
-    Ok(())
+    let mut works = c.seg.works.iter().zip(work_dumps(&c.seg));
+    works.try_for_each(|(w, body)| fs::write(dir.join(format!("{:02}-{}.txt", w.id, slug(&w.short))), body))
 }
 
 /// Removes the `.txt` files of an older dump.
 fn remove_old_dump(dir: &Path) -> std::io::Result<()> {
     for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.extension().is_some_and(|e| e == "txt") {
-            fs::remove_file(path)?;
-        }
+        remove_if_txt(&entry?.path())?;
+    }
+    Ok(())
+}
+
+fn remove_if_txt(path: &Path) -> std::io::Result<()> {
+    if path.extension().is_some_and(|e| e == "txt") {
+        return fs::remove_file(path);
     }
     Ok(())
 }

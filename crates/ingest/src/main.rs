@@ -113,7 +113,12 @@ fn bin_path(root: &Path) -> PathBuf {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match run(&repo_root(), &args) {
+    exit_code(run(&repo_root(), &args))
+}
+
+/// Success, or the error printed with its causes and a failure code.
+fn exit_code(result: Result<()>) -> ExitCode {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -163,20 +168,34 @@ fn build(root: &Path, refresh: bool, input: Option<PathBuf>, dump: bool) -> Resu
 /// indexes before anything depends on it.
 fn write_outputs(root: &Path, corpus: &Corpus, summary: &str, dump: bool) -> Result<()> {
     if dump {
-        let dir = root.join("data").join("debug");
-        report::write_dump(corpus, summary, &dir).context("writing debug dump")?;
-        println!("Debug dump written to {}", dir.display());
+        write_debug_dump(root, corpus, summary)?;
     }
-    let bin = bin_path(root);
     let encoded = corpus.to_bytes();
+    write_bin(&bin_path(root), &encoded)?;
+    reload(&encoded)
+}
+
+fn write_debug_dump(root: &Path, corpus: &Corpus, summary: &str) -> Result<()> {
+    let dir = root.join("data").join("debug");
+    report::write_dump(corpus, summary, &dir).context("writing debug dump")?;
+    println!("Debug dump written to {}", dir.display());
+    Ok(())
+}
+
+/// Writes `corpus.bin`, creating its folder if needed.
+fn write_bin(bin: &Path, encoded: &[u8]) -> Result<()> {
     if let Some(dir) = bin.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    std::fs::write(&bin, &encoded).with_context(|| format!("writing {}", bin.display()))?;
+    std::fs::write(bin, encoded).with_context(|| format!("writing {}", bin.display()))?;
     println!("Wrote {} ({:.1} MB)", bin.display(), encoded.len() as f64 / 1e6);
+    Ok(())
+}
 
+/// Loads the written bytes back, as the browser will, and reports the index's size.
+fn reload(encoded: &[u8]) -> Result<()> {
     let t0 = Instant::now();
-    let ix = Index::from_bytes(&encoded)?;
+    let ix = Index::from_bytes(encoded)?;
     println!(
         "Reloaded and indexed in {:.0} ms: {} words in the trie, {} trie nodes.",
         t0.elapsed().as_secs_f64() * 1000.0,
@@ -243,6 +262,12 @@ mod tests {
 
     fn stats(query: &str, stage: bool, json: bool, kwic: usize) -> Command {
         Command::Stats(stats_cmd::StatsArgs { query: query.into(), stage, json, kwic })
+    }
+
+    #[test]
+    fn exit_code_is_failure_for_an_error() {
+        assert_eq!(exit_code(Ok(())), ExitCode::SUCCESS);
+        assert_eq!(exit_code(Err(anyhow!("no corpus.bin"))), ExitCode::FAILURE);
     }
 
     #[test]

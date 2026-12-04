@@ -148,6 +148,19 @@ fn heading(o: &mut String, ix: &Index, s: &Stats) {
 
 /// Occurrences, spread across works, and the first and last occurrence.
 fn overview(o: &mut String, ix: &Index, s: &Stats) {
+    frequency(o, s);
+    o.push_str(&format!(
+        "  Works         appears in {} of {}; dispersion DP {:.3} (0 = spread like the corpus, 1 = concentrated)\n",
+        s.works_containing,
+        ix.corpus.seg.works.len(),
+        s.dispersion_dp
+    ));
+    rarity(o, s);
+    first_and_last(o, ix, s);
+}
+
+/// How often the query occurs, and its rank when it is one word.
+fn frequency(o: &mut String, s: &Stats) {
     o.push_str(&format!("  Occurrences   {}  ({:.1} per million words", thousands(s.frequency), s.per_million));
     if let (Some(r), Some(p)) = (s.rank, s.top_percent) {
         o.push_str(&format!(
@@ -158,18 +171,19 @@ fn overview(o: &mut String, ix: &Index, s: &Stats) {
         ));
     }
     o.push_str(")\n");
-    o.push_str(&format!(
-        "  Works         appears in {} of {}; dispersion DP {:.3} (0 = spread like the corpus, 1 = concentrated)\n",
-        s.works_containing,
-        ix.corpus.seg.works.len(),
-        s.dispersion_dp
-    ));
+}
+
+/// Whether the query is unique to one work, or occurs only once.
+fn rarity(o: &mut String, s: &Stats) {
     if let Some(w) = &s.unique_work {
         o.push_str(&format!("  Unique to     {w}\n"));
     }
     if s.hapax {
         o.push_str("  Hapax         occurs exactly once in the corpus\n");
     }
+}
+
+fn first_and_last(o: &mut String, ix: &Index, s: &Stats) {
     for (label, l) in [("First", &s.first), ("Last ", &s.last)] {
         if let Some(l) = l {
             o.push_str(&format!("  {label}         {}\n", place(ix, l)));
