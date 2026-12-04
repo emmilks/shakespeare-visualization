@@ -35,6 +35,19 @@ pub struct Trie {
 }
 
 impl Node {
+    /// Starts the subtree totals with this node's own word.
+    fn add_own_count(&mut self) {
+        for m in 0..2 {
+            self.subtree_count[m] += self.count[m];
+            self.subtree_words[m] += u32::from(self.count[m] > 0);
+        }
+    }
+
+    /// Whether a word ends here that is counted in mode `m`.
+    fn counted(&self, m: usize) -> bool {
+        self.word.is_some() && self.count[m] > 0
+    }
+
     fn new(ch: char, parent: NodeId, depth: u16) -> Node {
         Node {
             ch,
@@ -81,11 +94,7 @@ impl Trie {
     /// than their parents, so one backwards pass accumulates every subtree.
     fn accumulate(&mut self) {
         for i in (0..self.nodes.len()).rev() {
-            let node = &mut self.nodes[i];
-            for m in 0..2 {
-                node.subtree_count[m] += node.count[m];
-                node.subtree_words[m] += u32::from(node.count[m] > 0);
-            }
+            self.nodes[i].add_own_count();
             if i > 0 {
                 self.add_to_parent(i);
             }
@@ -144,14 +153,9 @@ impl Trie {
         let mut stack = vec![id];
         while let Some(n) = stack.pop() {
             let node = &self.nodes[n as usize];
-            if node.subtree_words[m] == 0 {
-                continue;
-            }
-            out.extend((node.word.is_some() && node.count[m] > 0).then_some(n));
-            let first = stack.len();
-            stack.extend(&node.children);
-            if alphabetical {
-                stack[first..].reverse();
+            if node.subtree_words[m] > 0 {
+                out.extend(node.counted(m).then_some(n));
+                push_children(&mut stack, &node.children, alphabetical);
             }
         }
         out
@@ -190,26 +194,55 @@ impl Trie {
     pub fn suggest(&self, query: &str, max_dist: usize, limit: usize, m: usize) -> Vec<(u32, usize)> {
         let q: Vec<char> = query.chars().collect();
         let first_row: Vec<usize> = (0..=q.len()).collect();
-        let mut found: Vec<(u32, usize, u64)> = Vec::new();
         let roots = self.nodes[0].children.iter();
-        let mut stack: Vec<Frame> =
-            roots.map(|&c| Frame { node: c, prev: first_row.clone(), prev2: None, prev_ch: '\0' }).collect();
-        while let Some(frame) = stack.pop() {
-            let node = &self.nodes[frame.node as usize];
-            if node.subtree_words[m] == 0 {
-                continue;
-            }
-            let row = frame.next_row(&q, node.ch);
-            let d = row[q.len()];
-            let close = (1..=max_dist).contains(&d);
-            found.extend(node.word.filter(|_| close && node.count[m] > 0).map(|w| (w, d, node.count[m])));
-            if row.iter().min().is_some_and(|&best| best <= max_dist + 1) {
-                stack.extend(node.children.iter().map(|&c| frame.child(c, &row, node.ch)));
-            }
+        let stack = roots.map(|&c| Frame { node: c, prev: first_row.clone(), prev2: None, prev_ch: '\0' }).collect();
+        let mut search = Suggestions { trie: self, q, max_dist, m, found: Vec::new(), stack };
+        while let Some(frame) = search.stack.pop() {
+            search.visit(frame);
         }
+        let mut found = search.found;
         found.sort_by(|a, b| a.1.cmp(&b.1).then(b.2.cmp(&a.2)).then(a.0.cmp(&b.0)));
         found.truncate(limit);
         found.into_iter().map(|(w, d, _)| (w, d)).collect()
+    }
+}
+
+/// Pushes `children` for a depth-first walk: reversed, so they pop in order, when `in_order`.
+fn push_children(stack: &mut Vec<NodeId>, children: &[NodeId], in_order: bool) {
+    let first = stack.len();
+    stack.extend(children);
+    if in_order {
+        stack[first..].reverse();
+    }
+}
+
+/// The state of [`Trie::suggest`]'s walk: the query, the nodes still to visit and the words found.
+struct Suggestions<'a> {
+    trie: &'a Trie,
+    q: Vec<char>,
+    max_dist: usize,
+    m: usize,
+    /// (word, distance, count)
+    found: Vec<(u32, usize, u64)>,
+    stack: Vec<Frame>,
+}
+
+impl Suggestions<'_> {
+    /// Records the frame's word if it is close enough, and queues its children unless every
+    /// word below is too far.
+    fn visit(&mut self, frame: Frame) {
+        let node = self.trie.node(frame.node);
+        if node.subtree_words[self.m] == 0 {
+            return;
+        }
+        let row = frame.next_row(&self.q, node.ch);
+        let d = row[self.q.len()];
+        if node.counted(self.m) && (1..=self.max_dist).contains(&d) {
+            self.found.extend(node.word.map(|w| (w, d, node.count[self.m])));
+        }
+        if row.iter().min().is_some_and(|&best| best <= self.max_dist + 1) {
+            self.stack.extend(node.children.iter().map(|&c| frame.child(c, &row, node.ch)));
+        }
     }
 }
 

@@ -113,14 +113,26 @@ impl Scanner<'_> {
         self.i += usize::from(leading_apostrophe);
         let mut word = self.letters();
         self.trailing_elision(&mut word);
-        let keep = leading_apostrophe && (self.chars[start] == '’' || LEADING_ELISIONS.contains(&word.as_str()));
+        let keep = leading_apostrophe && self.keeps_apostrophe(start, &word);
         if keep {
             word.insert(0, '\'');
         }
         // A dropped opening quote is not part of the span.
         let span_start = start + usize::from(leading_apostrophe && !keep);
-        let et_cetera = word == "c" && start > 0 && self.chars[start - 1] == '&';
-        (!et_cetera).then(|| Span { start: self.byte_at(span_start), end: self.byte_at(self.i), word })
+        if self.et_cetera(start, &word) {
+            return None;
+        }
+        Some(Span { start: self.byte_at(span_start), end: self.byte_at(self.i), word })
+    }
+
+    /// Whether the apostrophe at `start`, before `word`, is an elision: a `’`, or a known elision's.
+    fn keeps_apostrophe(&self, start: usize, word: &str) -> bool {
+        self.chars[start] == '’' || LEADING_ELISIONS.contains(&word)
+    }
+
+    /// Whether `word`, starting at `start`, is the "c" of "&c.".
+    fn et_cetera(&self, start: usize, word: &str) -> bool {
+        word == "c" && start > 0 && self.chars[start - 1] == '&'
     }
 
     /// Keeps the apostrophe after `th'`, `o'`, `i'`… (other trailing apostrophes are quotes).
@@ -135,12 +147,7 @@ impl Scanner<'_> {
     fn letters(&mut self) -> String {
         let mut word = String::new();
         while self.i < self.chars.len() && self.continues(&word) {
-            let c = self.chars[self.i];
-            if c.is_alphabetic() {
-                word.extend(c.to_lowercase());
-            } else {
-                word.push(if c == '-' { '-' } else { '\'' });
-            }
+            push_normalized(&mut word, self.chars[self.i]);
             self.i += 1;
         }
         word
@@ -148,15 +155,30 @@ impl Scanner<'_> {
 
     /// Whether the character here belongs to `word`, the word read so far.
     fn continues(&self, word: &str) -> bool {
-        let (i, c) = (self.i, self.chars[self.i]);
-        if c.is_alphabetic() {
-            return true;
+        match self.chars[self.i] {
+            c if c.is_alphabetic() => true,
+            '-' => self.joins_hyphen(word),
+            c => is_apostrophe(c) && self.between_letters(word),
         }
-        let between_letters = !word.is_empty() && self.letter(i + 1);
-        if is_apostrophe(c) {
-            return between_letters;
-        }
-        c == '-' && between_letters && self.chars[i - 1] != '-' && !hyphen_is_dash(&self.chars, i)
+    }
+
+    /// Whether the character here sits between `word`'s letters and another letter.
+    fn between_letters(&self, word: &str) -> bool {
+        !word.is_empty() && self.letter(self.i + 1)
+    }
+
+    /// Whether the hyphen here joins `word` to the next letters (not doubled, not a dash).
+    fn joins_hyphen(&self, word: &str) -> bool {
+        self.between_letters(word) && self.chars[self.i - 1] != '-' && !hyphen_is_dash(&self.chars, self.i)
+    }
+}
+
+/// Adds `c` to a word: a letter lowercased, a hyphen as is, an apostrophe straightened.
+fn push_normalized(word: &mut String, c: char) {
+    match c {
+        '-' => word.push('-'),
+        c if c.is_alphabetic() => word.extend(c.to_lowercase()),
+        _ => word.push('\''),
     }
 }
 
