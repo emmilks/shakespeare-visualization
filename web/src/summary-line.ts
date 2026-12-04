@@ -16,19 +16,26 @@ export function topPercent(p: number): string {
 
 /** `love · 2,039 occurrences · rank 65 (top 0.23%) · in 38 of 38 works`, or the prefix version. */
 export function statsLine(s: Stats, nWorks: number): string {
-  if (!s.is_word) {
-    const top = s.words
-      .slice(0, 3)
-      .map(([w]) => wordButton(w))
-      .join(", ");
-    return `<b>${esc(s.query)}…</b> · ${plural(s.distinct_words, "word")} · ${plural(s.frequency, "occurrence")}${top ? ` · most often ${top}` : ""}`;
-  }
+  if (!s.is_word) return prefixLine(s);
   const parts = [`<b>${esc(s.query)}</b>`, plural(s.frequency, "occurrence")];
-  if (s.rank) parts.push(`rank ${fmt(s.rank)}${s.top_percent != null ? ` (${topPercent(s.top_percent)})` : ""}`);
-  if (s.unique_work) parts.push(`only in <i>${esc(s.unique_work)}</i>`);
-  else parts.push(`in ${s.works_containing} of ${nWorks} works`);
+  if (s.rank) parts.push(rankText(s.rank, s.top_percent));
+  parts.push(s.unique_work ? `only in <i>${esc(s.unique_work)}</i>` : `in ${s.works_containing} of ${nWorks} works`);
   if (s.hapax) parts.push("occurs once");
   return parts.join(" · ");
+}
+
+/** The line for a prefix: its words, occurrences and most frequent words. */
+function prefixLine(s: Stats): string {
+  const top = s.words
+    .slice(0, 3)
+    .map(([w]) => wordButton(w))
+    .join(", ");
+  return `<b>${esc(s.query)}…</b> · ${plural(s.distinct_words, "word")} · ${plural(s.frequency, "occurrence")}${top ? ` · most often ${top}` : ""}`;
+}
+
+/** "rank 131 (top 0.47%)". */
+function rankText(rank: number, topPercentage: Stats["top_percent"]): string {
+  return `rank ${fmt(rank)}${topPercentage != null ? ` (${topPercent(topPercentage)})` : ""}`;
 }
 
 /**

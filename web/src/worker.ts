@@ -25,24 +25,24 @@ export type Request = z.infer<typeof RequestSchema>;
 let explorer: Explorer | null = null;
 const queue: Request[] = [];
 
-/** Calls the Explorer method named in the request; every method returns JSON text. */
-function call(ex: Explorer, req: Request): string {
-  switch (req.method) {
-    case "summary":
-      return ex.summary();
-    case "complete":
-      return ex.complete(...req.args);
-    case "stats":
-      return ex.stats(...req.args);
-    case "kwic":
-      return ex.kwic(...req.args);
-    case "kwic_sample":
-      return ex.kwic_sample(...req.args);
-    case "trie_view":
-      return ex.trie_view(...req.args);
-    case "expand":
-      return ex.expand(...req.args);
-  }
+/** Each method's arguments, keyed by its name. */
+type ArgsOf = { [R in Request as R["method"]]: R["args"] };
+type Method = keyof ArgsOf;
+
+/** How to call each Explorer method; every method returns JSON text. */
+const handlers: { [M in Method]: (ex: Explorer, args: ArgsOf[M]) => string } = {
+  summary: (ex) => ex.summary(),
+  complete: (ex, args) => ex.complete(...args),
+  stats: (ex, args) => ex.stats(...args),
+  kwic: (ex, args) => ex.kwic(...args),
+  kwic_sample: (ex, args) => ex.kwic_sample(...args),
+  trie_view: (ex, args) => ex.trie_view(...args),
+  expand: (ex, args) => ex.expand(...args),
+};
+
+/** Calls the Explorer method named in the request. */
+function call<M extends Method>(ex: Explorer, req: { method: M; args: ArgsOf[M] }): string {
+  return handlers[req.method](ex, req.args);
 }
 
 function answer(ex: Explorer, req: Request): void {

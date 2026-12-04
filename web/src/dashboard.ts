@@ -139,11 +139,19 @@ export class Dashboard {
     if (!s) return;
     const asked = this.linesKey();
     const all = this.allLines;
-    const k = all
-      ? await this.api.kwic(s.query, this.stage, this.kwicOffset, PAGE)
-      : await this.api.kwicSample(s.query, this.stage, SAMPLE);
+    const k = await this.fetchLines(s.query, all);
     // A newer search, toggle or page may have asked for other lines meanwhile.
     if (asked !== this.linesKey() || !("entries" in k)) return;
+    this.showLines(k, all);
+  }
+
+  /** The current page of all lines, or a sample. */
+  private fetchLines(query: string, all: boolean): Promise<Kwic | NotFound> {
+    if (all) return this.api.kwic(query, this.stage, this.kwicOffset, PAGE);
+    return this.api.kwicSample(query, this.stage, SAMPLE);
+  }
+
+  private showLines(k: Kwic, all: boolean): void {
     const body = this.el.querySelector("#p-lines .body");
     if (body) body.innerHTML = all ? this.fullLines(k) : this.sampleLines(k);
   }
@@ -222,9 +230,11 @@ export class Dashboard {
     if (!(t instanceof Element)) return;
     const word = t.closest<HTMLElement>("[data-word]")?.dataset.word;
     if (word !== undefined) return this.events.search(word);
-    const s = this.stats;
-    if (!s) return;
-    // The buttons that change what the dashboard shows.
+    if (this.stats) this.onControl(t, this.stats);
+  }
+
+  /** The buttons that change what the dashboard shows. */
+  private onControl(t: Element, s: Stats): void {
     const controls: [string, (el: HTMLElement) => void][] = [
       ["[data-all-lines]", () => this.toggleAllLines()],
       ["[data-page]", (el) => this.turnPage(Number(el.dataset.page))],

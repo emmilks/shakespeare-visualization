@@ -16,11 +16,15 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 
 /** "Hamlet 3.1, HAMLET (line 1,234)", "Sonnets 18 (line 600)". */
 export function place(l: Location, work: WorkInfo | undefined): string {
-  let s = l.work_short;
-  if (work?.kind === "play" && l.act > 0) s += ` ${l.act}.${l.scene}`;
-  else if (work?.kind === "sonnets" && l.scene > 0) s += ` ${l.scene}`;
-  if (l.speaker) s += `, ${l.speaker}`;
-  return `${s} (line ${fmt(l.line_number)})`;
+  const speaker = l.speaker ? `, ${l.speaker}` : "";
+  return `${l.work_short}${section(l, work?.kind)}${speaker} (line ${fmt(l.line_number)})`;
+}
+
+/** " 3.1" (act and scene) in a play, " 18" (the sonnet) in the sonnets, nothing elsewhere. */
+function section(l: Location, kind: WorkInfo["kind"] | undefined): string {
+  if (kind === "play" && l.act > 0) return ` ${l.act}.${l.scene}`;
+  if (kind === "sonnets" && l.scene > 0) return ` ${l.scene}`;
+  return "";
 }
 
 /** Shortens a label to `max` characters with an ellipsis. */
