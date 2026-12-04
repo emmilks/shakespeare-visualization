@@ -349,16 +349,23 @@ fn locate_by_contents(lines: &[String], warnings: &mut Vec<String>) -> Option<Ve
     let (titles, mut from) = read_book_contents(lines)?;
     let mut starts = Vec::new();
     for title in titles {
-        let want = norm_title(&title);
-        let found = (from..lines.len()).find(|&i| preceded_by_blanks(lines, i, 1) && norm_title(&lines[i]) == want);
-        let Some(i) = found else {
-            warnings.push(format!("Title \"{title}\" is in the table of contents but was not found in the body."));
-            continue;
-        };
-        starts.push(WorkStart { first_line: i, title_line: i, title: lines[i].trim().to_string() });
-        from = i + 1;
+        match title_line(lines, from, &title) {
+            Some(i) => {
+                starts.push(WorkStart { first_line: i, title_line: i, title: lines[i].trim().to_string() });
+                from = i + 1;
+            }
+            None => {
+                warnings.push(format!("Title \"{title}\" is in the table of contents but was not found in the body."))
+            }
+        }
     }
     (!starts.is_empty()).then_some(starts)
+}
+
+/// The first line from `from` on that is `title`, set off by a blank line before it.
+fn title_line(lines: &[String], from: usize, title: &str) -> Option<usize> {
+    let want = norm_title(title);
+    (from..lines.len()).find(|&i| preceded_by_blanks(lines, i, 1) && norm_title(&lines[i]) == want)
 }
 
 /// Last resort: capitalized lines, preceded by blank lines, that match the metadata table (first match per work).
@@ -409,30 +416,27 @@ fn read_book_contents(lines: &[String]) -> Option<(Vec<String>, usize)> {
     let contents = lines.iter().position(|l| l.trim().eq_ignore_ascii_case("contents"))?;
     let mut titles: Vec<String> = Vec::new();
     let entries = lines.iter().map(|l| l.trim()).enumerate().skip(contents + 1).filter(|(_, t)| !t.is_empty());
-    for (i, t) in entries {
-        if titles.first().is_some_and(|first| norm_title(t) == norm_title(first)) {
+    // More than 80 titles without the first one again: not a contents list.
+    for (i, t) in entries.take(81) {
+        if repeats_first(&titles, t) {
             return Some((titles, i));
         }
         titles.push(t.to_string());
-        if titles.len() > 80 {
-            return None;
-        }
     }
     None
+}
+
+/// Whether `t` is the first of `titles` again.
+fn repeats_first(titles: &[String], t: &str) -> bool {
+    titles.first().is_some_and(|first| norm_title(t) == norm_title(first))
 }
 
 /// The counted body of a play starts at the first act/prologue/induction
 /// heading after the Dramatis Personæ. Without a Dramatis Personæ, it starts at
 /// the last "ACT I" heading (the first one is usually in the play's contents).
 fn find_play_body(lines: &[String], from: usize, end: usize, title: &str, warnings: &mut Vec<String>) -> usize {
-    let dramatis = (from..end).find(|&i| {
-        let l = lines[i].to_lowercase();
-        l.contains("dramatis person") || l.contains("persons represented")
-    });
-    if let Some(dp) = dramatis {
-        if let Some(i) = (dp + 1..end).find(|&i| is_body_opening_heading(&lines[i])) {
-            return i;
-        }
+    if let Some(i) = body_after_dramatis(lines, from, end) {
+        return i;
     }
     let last_act_one = (from..end).rev().find(|&i| matches!(parse_heading(&lines[i]), Some(Heading::Act(1, _))));
     if let Some(i) = last_act_one {
@@ -445,6 +449,17 @@ fn find_play_body(lines: &[String], from: usize, end: usize, title: &str, warnin
     warnings
         .push(format!("\"{title}\": could not find where the play text starts; counting everything after the title."));
     from
+}
+
+/// The first act/prologue/induction heading after the Dramatis Personæ, if there is one.
+fn body_after_dramatis(lines: &[String], from: usize, end: usize) -> Option<usize> {
+    let dramatis = (from..end).find(|&i| is_dramatis_heading(&lines[i]))?;
+    (dramatis + 1..end).find(|&i| is_body_opening_heading(&lines[i]))
+}
+
+fn is_dramatis_heading(line: &str) -> bool {
+    let l = line.to_lowercase();
+    l.contains("dramatis person") || l.contains("persons represented")
 }
 
 // ---------------------------------------------------------------------------
@@ -757,15 +772,15 @@ fn trailing_direction(text: &str) -> Option<usize> {
 /// Start and end of the rightmost run of 3+ spaces with text on both sides.
 fn last_wide_gap(text: &str) -> Option<(usize, usize)> {
     let bytes = text.as_bytes();
-    let mut end = bytes.len();
-    loop {
-        let gap_end = bytes[..end].iter().rposition(|&b| b == b' ')? + 1;
-        let gap_start = bytes[..gap_end].iter().rposition(|&b| b != b' ').map_or(0, |p| p + 1);
-        if gap_end - gap_start >= 3 && gap_start > 0 && gap_end < bytes.len() {
-            return Some((gap_start, gap_end));
-        }
-        end = gap_start;
-    }
+    let mut gaps = std::iter::successors(gap_before(bytes, bytes.len()), |&(start, _)| gap_before(bytes, start));
+    gaps.find(|&(start, end)| end - start >= 3 && start > 0 && end < bytes.len())
+}
+
+/// Start and end of the run of spaces that holds the last space before `end`.
+fn gap_before(bytes: &[u8], end: usize) -> Option<(usize, usize)> {
+    let gap_end = bytes[..end].iter().rposition(|&b| b == b' ')? + 1;
+    let gap_start = bytes[..gap_end].iter().rposition(|&b| b != b' ').map_or(0, |p| p + 1);
+    Some((gap_start, gap_end))
 }
 
 // ---------------------------------------------------------------------------
@@ -814,14 +829,23 @@ impl Layout {
     /// Speaker name and the rest of the line, if this line starts a speech.
     fn speaker<'t>(&self, line: &'t str) -> Option<(String, &'t str)> {
         let ind = indent_of(line);
-        // In a hanging layout only lines at the speaker indent (±1) can start a speech.
-        if self.hanging && ind.abs_diff(self.speaker_indent) > 1 {
+        if self.off_speaker_indent(ind) {
             return None;
         }
         let (name, rest) = split_name_prefix(line)?;
         if caps_led(name) {
             return self.caps_speaker(name, rest);
         }
+        self.mixed_speaker(name, rest, ind)
+    }
+
+    /// In a hanging layout only lines at the speaker indent (±1) can start a speech.
+    fn off_speaker_indent(&self, ind: usize) -> bool {
+        self.hanging && ind.abs_diff(self.speaker_indent) > 1
+    }
+
+    /// A known mixed-case abbreviation (`Ham`) followed by speech, at the speaker indent of a hanging layout.
+    fn mixed_speaker<'t>(&self, name: &str, rest: &'t str, ind: usize) -> Option<(String, &'t str)> {
         let name = clean_name(name);
         (self.hanging && ind == self.speaker_indent && !rest.is_empty() && self.mixed_names.contains(&name))
             .then_some((name, rest))
@@ -843,6 +867,25 @@ impl Layout {
         } else {
             ind == self.cont_indent || ind == self.speaker_indent
         }
+    }
+
+    /// Whether a line reads as speech: a speaker line (at the speaker indent, in a hanging
+    /// layout), or a line at a hanging layout's continuation indent.
+    fn reads_as_speech(&self, line: &PlayLine) -> bool {
+        let speaker_line = line.speaker.is_some() && !(self.hanging && line.ind != self.speaker_indent);
+        speaker_line || (self.hanging && line.ind == self.cont_indent)
+    }
+
+    /// Whether a line at `ind` ends a multi-line direction indented `dir_indent`: in a hanging
+    /// layout, speech resuming at another indent, or a jump in indentation.
+    fn ends_direction(&self, dir_indent: usize, ind: usize) -> bool {
+        let speech_resumes = ind != dir_indent && self.is_speech_indent(ind);
+        self.hanging && (speech_resumes || ind.abs_diff(dir_indent) > 8)
+    }
+
+    /// Whether a line at `ind` is back at speech after a bracket opened at `bracket_indent`.
+    fn speech_after_bracket(&self, ind: usize, bracket_indent: usize) -> bool {
+        ind == self.cont_indent && (self.hanging || bracket_indent != self.cont_indent)
     }
 }
 
@@ -1015,8 +1058,7 @@ impl PlayState {
     /// An open bracket ends when speech clearly resumes.
     fn close_bracket_on_speech(&mut self, layout: &Layout, line: &PlayLine) {
         let Some(bracket_indent) = self.in_bracket else { return };
-        let at_speech = line.ind == layout.cont_indent && (layout.hanging || bracket_indent != layout.cont_indent);
-        if line.speaker.is_some() || at_speech {
+        if line.speaker.is_some() || layout.speech_after_bracket(line.ind, bracket_indent) {
             self.in_bracket = None;
         }
     }
@@ -1053,16 +1095,12 @@ fn segment_play(ctx: &mut Ctx, layout: &Layout, from: usize, end: usize) {
 fn play_line(ctx: &mut Ctx, layout: &Layout, st: &mut PlayState, mut line: PlayLine) {
     st.close_bracket_on_speech(layout, &line);
     let outside_brackets = st.in_bracket.is_none();
-    if outside_brackets && structural_line(ctx, layout, st, &mut line) {
-        return;
+    let handled = (outside_brackets && structural_line(ctx, layout, st, &mut line))
+        || continue_direction(ctx, layout, st, &line)
+        || (outside_brackets && set_apart_line(ctx, layout, st, &line));
+    if !handled {
+        push_speech_at(ctx, st, line.i, line.ind, line.t);
     }
-    if continue_direction(ctx, layout, st, &line) {
-        return;
-    }
-    if outside_brackets && set_apart_line(ctx, layout, st, &line) {
-        return;
-    }
-    push_speech_at(ctx, st, line.i, line.ind, line.t);
 }
 
 /// Headings, a scene's location, and speaker lines. Returns whether the line was one.
@@ -1091,19 +1129,18 @@ fn structural_line(ctx: &mut Ctx, layout: &Layout, st: &mut PlayState, line: &mu
 
 /// A scene's location on the line right after its heading (1994 edition).
 fn is_location(layout: &Layout, line: &PlayLine) -> bool {
-    let not_a_speech = line.speaker.is_none() || (layout.hanging && line.ind != layout.speaker_indent);
     let short = line.t.split_whitespace().count() <= 12;
-    let at_speech = layout.hanging && line.ind == layout.cont_indent;
-    let direction = line.t.starts_with('[') || contains_strong_direction(line.t);
-    line.after_heading && not_a_speech && short && !at_speech && !direction
+    line.after_heading && short && !layout.reads_as_speech(line) && !reads_as_direction(line.t)
+}
+
+fn reads_as_direction(t: &str) -> bool {
+    t.starts_with('[') || contains_strong_direction(t)
 }
 
 /// Continuation of a multi-line direction. Returns whether the line was one.
 fn continue_direction(ctx: &mut Ctx, layout: &Layout, st: &mut PlayState, line: &PlayLine) -> bool {
     let Some(dir_indent) = st.in_direction else { return false };
-    let speech_resumes = layout.hanging && line.ind != dir_indent && layout.is_speech_indent(line.ind);
-    let drifted = layout.hanging && line.ind.abs_diff(dir_indent) > 8;
-    if speech_resumes || drifted {
+    if layout.ends_direction(dir_indent, line.ind) {
         st.in_direction = None;
         return false;
     }
@@ -1158,11 +1195,19 @@ fn note_speech(ctx: &mut Ctx, layout: &Layout, st: &mut PlayState, line: &PlayLi
     if let (None, Some(role)) = (st.speaker, st.role) {
         st.speaker = Some(ctx.speaker_id(role.to_string()));
     }
-    let bracketed = line.t.starts_with('[');
-    if line.para_start && line.ind > layout.cont_indent && !bracketed {
+    review_speech(ctx, layout, st.speaker.is_none(), line);
+}
+
+/// Lists a speech line (not a bracketed one) for review: when it starts a paragraph indented past the speech, or
+/// has no speaker.
+fn review_speech(ctx: &mut Ctx, layout: &Layout, unattributed: bool, line: &PlayLine) {
+    if line.t.starts_with('[') {
+        return;
+    }
+    if line.para_start && line.ind > layout.cont_indent {
         ctx.review.indented_text_starts.push((ctx.work, to_u32(line.i)));
     }
-    if st.speaker.is_none() && !bracketed {
+    if unattributed {
         ctx.review.unattributed_text.push((ctx.work, to_u32(line.i)));
     }
 }
@@ -1197,24 +1242,32 @@ fn push_with_brackets(ctx: &mut Ctx, st: &mut PlayState, line: usize, indent: us
 /// the bracket, or `None` when nothing is left to push.
 fn inside_bracket<'t>(ctx: &mut Ctx, st: &mut PlayState, line: usize, text: &'t str, outside: Kind) -> Option<&'t str> {
     let Some(j) = text.find(']') else {
-        ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, text);
-        st.bracket_lines += 1;
-        if st.bracket_lines >= 4 {
-            st.in_bracket = None;
-            ctx.warnings.push(format!("Unclosed '[' near line {}; stopped treating text as a direction.", line + 1));
-        }
+        unclosed_bracket(ctx, st, line, text);
         return None;
     };
     ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, &text[..j]);
     st.in_bracket = None;
     let rest = &text[j + 1..];
-    // "[A dance] Exeunt": an exit right after a bracketed direction.
-    let exits = matches!(first_word_lower(rest).as_str(), "exit" | "exeunt") && !rest.contains('[');
-    if outside == Kind::Text && exits {
+    if outside == Kind::Text && exits_after_bracket(rest) {
         ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, rest);
         return None;
     }
     Some(rest)
+}
+
+/// A line of an open bracket's direction; after 4 lines the bracket is taken as unclosed.
+fn unclosed_bracket(ctx: &mut Ctx, st: &mut PlayState, line: usize, text: &str) {
+    ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, text);
+    st.bracket_lines += 1;
+    if st.bracket_lines >= 4 {
+        st.in_bracket = None;
+        ctx.warnings.push(format!("Unclosed '[' near line {}; stopped treating text as a direction.", line + 1));
+    }
+}
+
+/// "[A dance] Exeunt": an exit right after a bracketed direction.
+fn exits_after_bracket(rest: &str) -> bool {
+    matches!(first_word_lower(rest).as_str(), "exit" | "exeunt") && !rest.contains('[')
 }
 
 /// Text outside brackets, up to the next `[`. Returns the text after the `[`, or `None` when there is none.
