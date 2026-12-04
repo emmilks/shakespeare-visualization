@@ -147,26 +147,7 @@ impl Corpus {
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Corpus> {
-        let stored = Stored::decode(bytes)?;
-        let lines = stored.lines()?;
-        let chunks = chunks(&stored.chunks, &lines)?;
-        let token_chunk = token_chunks(&stored.chunks, stored.tokens.len())?;
-        if stored.tokens.iter().any(|&t| t as usize >= stored.vocab.len()) {
-            return Err(FormatError::UnknownWord);
-        }
-        let seg = Segmented {
-            edition: stored.edition,
-            lines,
-            line_offset: stored.line_offset,
-            works: stored.works.iter().enumerate().map(|(id, w)| w.to_work(id)).collect(),
-            speakers: stored.speakers.iter().map(|sp| Speaker { work: sp.work, name: sp.name.to_string() }).collect(),
-            chunks,
-            warnings: Vec::new(),
-            review: Review::default(),
-        };
-        let vocab: Vec<String> = stored.vocab.iter().map(|w| w.to_string()).collect();
-        let word_ids = vocab.iter().enumerate().map(|(i, w)| (w.clone(), to_u32(i))).collect();
-        let corpus = Corpus { seg, vocab, word_ids, tokens: stored.tokens, token_chunk };
+        let corpus = Stored::decode(bytes)?.into_corpus()?;
         corpus.check_tokens()?;
         Ok(corpus)
     }
@@ -177,16 +158,17 @@ impl Corpus {
         let spans = self.seg.chunks.iter().flat_map(|chunk| tokenize_spans(&chunk.text));
         let mut stored = self.tokens.iter();
         for span in spans {
-            let Some(id) = self.word_ids.get(&span.word) else {
-                return Err(FormatError::MissingWord(span.word));
-            };
-            if stored.next() != Some(id) {
-                return Err(FormatError::TokenizerMismatch(span.word));
-            }
+            self.check_token(span.word, stored.next())?;
         }
-        match stored.next() {
-            Some(_) => Err(FormatError::TokenCount),
-            None => Ok(()),
+        stored.next().map_or(Ok(()), |_| Err(FormatError::TokenCount))
+    }
+
+    /// The next word of the text must be in the vocabulary and be the `stored` token.
+    fn check_token(&self, word: String, stored: Option<&u32>) -> Result<()> {
+        match self.word_ids.get(&word) {
+            None => Err(FormatError::MissingWord(word)),
+            Some(id) if stored != Some(id) => Err(FormatError::TokenizerMismatch(word)),
+            Some(_) => Ok(()),
         }
     }
 }
@@ -194,16 +176,45 @@ impl Corpus {
 impl<'a> Stored<'a> {
     /// Checks the magic string and the version, then decodes the records, which must end the file.
     fn decode(bytes: &'a [u8]) -> Result<Stored<'a>> {
-        let rest = bytes.strip_prefix(MAGIC).ok_or(FormatError::NotCorpusBin)?;
-        let (version, rest) = postcard::take_from_bytes::<u32>(rest)?;
-        if version != VERSION {
-            return Err(FormatError::Version(version));
-        }
+        let rest = after_header(bytes)?;
         let (stored, rest) = postcard::take_from_bytes::<Stored>(rest)?;
         if !rest.is_empty() {
             return Err(FormatError::TrailingBytes);
         }
         Ok(stored)
+    }
+
+    /// The corpus these records describe, after checking that they agree with each other.
+    fn into_corpus(self) -> Result<Corpus> {
+        let seg = self.segmented()?;
+        let token_chunk = token_chunks(&self.chunks, self.tokens.len())?;
+        let vocab = self.vocab()?;
+        let word_ids = vocab.iter().enumerate().map(|(i, w)| (w.clone(), to_u32(i))).collect();
+        Ok(Corpus { seg, vocab, word_ids, tokens: self.tokens, token_chunk })
+    }
+
+    /// Edition, lines, works, speakers and chunks.
+    fn segmented(&self) -> Result<Segmented> {
+        let lines = self.lines()?;
+        let chunks = chunks(&self.chunks, &lines)?;
+        Ok(Segmented {
+            edition: self.edition,
+            lines,
+            line_offset: self.line_offset,
+            works: self.works.iter().enumerate().map(|(id, w)| w.to_work(id)).collect(),
+            speakers: self.speakers.iter().map(|sp| Speaker { work: sp.work, name: sp.name.to_string() }).collect(),
+            chunks,
+            warnings: Vec::new(),
+            review: Review::default(),
+        })
+    }
+
+    /// The vocabulary; every token must be one of its words.
+    fn vocab(&self) -> Result<Vec<String>> {
+        if self.tokens.iter().any(|&t| t as usize >= self.vocab.len()) {
+            return Err(FormatError::UnknownWord);
+        }
+        Ok(self.vocab.iter().map(|w| w.to_string()).collect())
     }
 
     fn lines(&self) -> Result<Vec<String>> {
@@ -215,6 +226,16 @@ impl<'a> Stored<'a> {
         }
         Ok(lines)
     }
+}
+
+/// Checks the magic string and the format version; returns the bytes after them.
+fn after_header(bytes: &[u8]) -> Result<&[u8]> {
+    let rest = bytes.strip_prefix(MAGIC).ok_or(FormatError::NotCorpusBin)?;
+    let (version, rest) = postcard::take_from_bytes::<u32>(rest)?;
+    if version != VERSION {
+        return Err(FormatError::Version(version));
+    }
+    Ok(rest)
 }
 
 impl<'a> From<&'a Work> for StoredWork<'a> {

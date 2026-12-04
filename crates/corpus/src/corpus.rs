@@ -31,16 +31,7 @@ impl Corpus {
             buf.clear();
             tokenize_into(&chunk.text, &mut buf);
             for word in buf.drain(..) {
-                let id = match word_ids.get(&word) {
-                    Some(&id) => id,
-                    None => {
-                        let id = to_u32(vocab.len());
-                        vocab.push(word.clone());
-                        word_ids.insert(word, id);
-                        id
-                    }
-                };
-                tokens.push(id);
+                tokens.push(intern(&mut vocab, &mut word_ids, word));
                 token_chunk.push(to_u32(ci));
             }
         }
@@ -71,4 +62,12 @@ impl Corpus {
         }
         totals
     }
+}
+
+/// The id of `word`, added to the vocabulary if it is new.
+fn intern(vocab: &mut Vec<String>, word_ids: &mut HashMap<String, u32>, word: String) -> u32 {
+    *word_ids.entry(word).or_insert_with_key(|w| {
+        vocab.push(w.clone());
+        to_u32(vocab.len() - 1)
+    })
 }

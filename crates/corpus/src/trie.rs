@@ -44,7 +44,7 @@ impl Node {
     }
 
     /// Whether a word ends here that is counted in mode `m`.
-    fn counted(&self, m: usize) -> bool {
+    pub(crate) fn counted(&self, m: usize) -> bool {
         self.word.is_some() && self.count[m] > 0
     }
 

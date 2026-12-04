@@ -73,15 +73,18 @@ pub fn resolve(ix: &Index, raw: &str, include_stage: bool) -> Resolved {
 /// The trie node for `text` if it has words counted in mode `m`; otherwise whether
 /// the text only occurs in speaker names or stage directions.
 fn find_counted(ix: &Index, text: &str, m: usize) -> Result<NodeId, bool> {
-    if text.is_empty() || text.contains(char::is_whitespace) {
-        return Err(false);
-    }
-    let node = ix.trie.find(text).ok_or(false)?;
+    let node = find_one_word(ix, text).ok_or(false)?;
     let n = ix.trie.node(node);
     if n.subtree_words[m] == 0 {
         return Err(m == 0 && n.subtree_words[1] > 0);
     }
     Ok(node)
+}
+
+/// The trie node for `text`, if it is one word (not empty, no spaces) or a prefix of one.
+fn find_one_word(ix: &Index, text: &str) -> Option<NodeId> {
+    let one_word = !text.is_empty() && !text.contains(char::is_whitespace);
+    one_word.then(|| ix.trie.find(text)).flatten()
 }
 
 /// A word if one ends at `node` (and is counted), otherwise every word under the prefix.
@@ -294,17 +297,22 @@ impl Occurrences {
             histogram: vec![0; POSITION_BINS],
         };
         for &t in positions {
-            let chunk = &seg.chunks[ix.corpus.token_chunk[t as usize] as usize];
-            let w = chunk.work as usize;
-            o.per_work[w] += 1;
-            if let (Kind::Text, Some(sp)) = (ix.token_kind[t as usize], chunk.speaker) {
-                *o.per_speaker.entry(sp).or_default() += 1;
-            }
-            if ix.is_play(w) {
-                o.histogram[position_bin(ix, w, t)] += 1;
-            }
+            o.add(ix, t);
         }
         o
+    }
+
+    /// Counts the occurrence at token `t`.
+    fn add(&mut self, ix: &Index, t: u32) {
+        let chunk = &ix.corpus.seg.chunks[ix.corpus.token_chunk[t as usize] as usize];
+        let w = chunk.work as usize;
+        self.per_work[w] += 1;
+        if let (Kind::Text, Some(sp)) = (ix.token_kind[t as usize], chunk.speaker) {
+            *self.per_speaker.entry(sp).or_default() += 1;
+        }
+        if ix.is_play(w) {
+            self.histogram[position_bin(ix, w, t)] += 1;
+        }
     }
 }
 

@@ -15,7 +15,7 @@ use serde::Serialize;
 
 use crate::json;
 use crate::tokenize::normalize_query;
-use crate::trie::{NodeId, Trie};
+use crate::trie::{Node, NodeId, Trie};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ViewOpts {
@@ -226,7 +226,7 @@ pub fn trie_view(trie: &Trie, query: &str, m: usize, opts: &ViewOpts) -> TrieVie
     picked.add_siblings(trie, &path, m, opts.siblings);
 
     let node_count = picked.roles.len();
-    let root = render(trie, 0, String::new(), m, &picked.roles, Some(target));
+    let root = Renderer { trie, m, roles: &picked.roles, target: Some(target) }.node(0, String::new());
     TrieView {
         query: text,
         found,
@@ -250,50 +250,71 @@ pub fn expand(trie: &Trie, node: NodeId, m: usize, limit: usize, target: Option<
         roles.insert(c, Role::Descendant);
     }
     let target = target.filter(|&t| (t as usize) < trie.nodes.len());
-    Expansion::Node(render(trie, node, trie.prefix_of(node), m, &roles, target))
+    Expansion::Node(Renderer { trie, m, roles: &roles, target }.node(node, trie.prefix_of(node)))
 }
 
-fn render(
-    trie: &Trie,
-    id: NodeId,
-    prefix: String,
+/// Renders trie nodes for a view: the nodes in `roles` are shown, the other children of a
+/// shown node are summed up in its `more`. `target`, if given, sets the focus.
+struct Renderer<'a> {
+    trie: &'a Trie,
     m: usize,
-    roles: &HashMap<NodeId, Role>,
+    roles: &'a HashMap<NodeId, Role>,
     target: Option<NodeId>,
-) -> ViewNode {
-    let n = trie.node(id);
-    let mut shown = Vec::new();
-    let (mut more_nodes, mut more_words, mut more_count) = (0u32, 0u32, 0u64);
-    for &c in &n.children {
-        let cn = trie.node(c);
-        if cn.subtree_words[m] == 0 {
-            continue;
-        }
-        if roles.contains_key(&c) {
-            let mut p = prefix.clone();
-            p.push(cn.ch);
-            shown.push(render(trie, c, p, m, roles, target));
-        } else {
-            more_nodes += 1;
-            more_words += cn.subtree_words[m];
-            more_count += cn.subtree_count[m];
+}
+
+impl Renderer<'_> {
+    /// Node `id`, spelled `prefix`, with its shown subtree.
+    fn node(&self, id: NodeId, prefix: String) -> ViewNode {
+        let (n, m) = (self.trie.node(id), self.m);
+        let (children, more) = self.children(n, &prefix);
+        let f = self.target.map_or(1.0, |t| focus(distance(self.trie, id, t)));
+        ViewNode {
+            id,
+            ch: edge_label(id, n.ch),
+            prefix,
+            depth: n.depth,
+            word: n.counted(m),
+            count: n.count[m],
+            subtree_count: n.subtree_count[m],
+            subtree_words: n.subtree_words[m],
+            focus: (f * 1000.0).round() / 1000.0,
+            role: self.roles.get(&id).copied().unwrap_or(Role::Descendant),
+            children,
+            more,
         }
     }
-    let more = (more_nodes > 0).then_some(More { nodes: more_nodes, words: more_words, count: more_count });
-    let f = target.map_or(1.0, |t| focus(distance(trie, id, t)));
-    ViewNode {
-        id,
-        ch: if id == 0 { String::new() } else { n.ch.to_string() },
-        prefix,
-        depth: n.depth,
-        word: n.word.is_some() && n.count[m] > 0,
-        count: n.count[m],
-        subtree_count: n.subtree_count[m],
-        subtree_words: n.subtree_words[m],
-        focus: (f * 1000.0).round() / 1000.0,
-        role: roles.get(&id).copied().unwrap_or(Role::Descendant),
-        children: shown,
-        more,
+
+    /// The shown children of `n` (whose prefix is `prefix`), and a summary of the hidden ones, if any.
+    fn children(&self, n: &Node, prefix: &str) -> (Vec<ViewNode>, Option<More>) {
+        let mut shown = Vec::new();
+        let mut hidden = More { nodes: 0, words: 0, count: 0 };
+        let visible = n.children.iter().map(|&c| (c, self.trie.node(c))).filter(|(_, cn)| cn.subtree_words[self.m] > 0);
+        for (c, cn) in visible {
+            if self.roles.contains_key(&c) {
+                shown.push(self.node(c, format!("{prefix}{}", cn.ch)));
+            } else {
+                hidden.add(cn, self.m);
+            }
+        }
+        (shown, (hidden.nodes > 0).then_some(hidden))
+    }
+}
+
+/// The character on the edge into node `id` (none for the root).
+fn edge_label(id: NodeId, ch: char) -> String {
+    if id == 0 {
+        String::new()
+    } else {
+        ch.to_string()
+    }
+}
+
+impl More {
+    /// Counts the hidden child `n` in mode `m`.
+    fn add(&mut self, n: &Node, m: usize) {
+        self.nodes += 1;
+        self.words += n.subtree_words[m];
+        self.count += n.subtree_count[m];
     }
 }
 
