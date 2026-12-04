@@ -118,7 +118,7 @@ function updateNodes(all: NodeSelection, hidden: Set<Node>, layout: Layout): voi
   all.select<SVGCircleElement>("circle.dot").attr("r", (n) => radius(n.data));
   all
     .select<SVGCircleElement>("circle.ring")
-    .attr("r", (n) => radius(n.data) + 2.5)
+    .attr("r", (n) => radius(n.data) + RING_GAP)
     .attr("display", (n) => (isWord(n.data) ? null : "none"));
   all
     .select<SVGTextElement>("text")
@@ -259,12 +259,15 @@ export class TrieChart {
     };
     const widthProbe = this.svg.append("text").attr("visibility", "hidden").attr("aria-hidden", "true");
     const widths = new Map<string, number>();
-    textWidth = (text, size) => {
-      const key = `${size} ${text}`;
+    textWidth = (text, size, bold) => {
+      const key = `${size} ${bold ? "b" : ""} ${text}`;
       let w = widths.get(key);
       if (w === undefined) {
-        widthProbe.attr("font-size", `${size}px`).text(text);
-        w = widthProbe.node()?.getBBox().width || 0.6 * size * text.length;
+        widthProbe
+          .attr("font-size", `${size}px`)
+          .attr("font-weight", bold ? BOLD : null)
+          .text(text);
+        w = widthProbe.node()?.getBBox().width || estimateWidth(text, size, bold);
         widths.set(key, w);
       }
       return w;
@@ -387,6 +390,10 @@ export class TrieChart {
   }
 }
 
+const RING_GAP = 2.5; // a word's ring, px beyond its dot
+// How much further a word's ring reaches than a bare dot (strokes 1.4 and 1 px wide, half outside each circle).
+// Radial labels of words move out by this much, so they keep the gap a bare dot's label has, to the ring instead.
+const RING_REACH = RING_GAP + 0.7 - 0.5;
 const LEAF_GAP = 13; // default px of arc wanted between neighboring leaves (about one small label line)
 const MAX_SPREAD = 2.5;
 
@@ -402,8 +409,21 @@ export function fontSize(focus: number): number {
  */
 let lineBox: (size: number) => number = (size) => 1.7 * size;
 
+/** Font weight of the target's label (`.node.role-target text` in style.css); the others are normal. */
+const BOLD = 700;
+
+/** A rough width for text at a font size, before the chart can measure it. */
+function estimateWidth(text: string, size: number, bold: boolean): number {
+  return (bold ? 0.66 : 0.6) * size * text.length;
+}
+
 /** Width of a label's text at a font size; like lineBox, the chart replaces this estimate with a measurement. */
-let textWidth: (text: string, size: number) => number = (text, size) => 0.6 * size * text.length;
+let textWidth: (text: string, size: number, bold: boolean) => number = estimateWidth;
+
+/** Width of a node's label as drawn: the target's label is bold, so it is wider. */
+function labelWidth(n: Node): number {
+  return textWidth(label(n), fontSize(n.data.focus), !isStub(n.data) && n.data.role === "target");
+}
 
 /**
  * Arc length wanted between two neighboring radial labels `width` px wide (the wider) and
@@ -419,9 +439,8 @@ export function radialGap(x: number, width: number, height: number): number {
 
 /** Space wanted between two neighboring radial labels (`a` comes first going clockwise). */
 function radialNeed(a: Node, b: Node): number {
-  const [sa, sb] = [fontSize(a.data.focus), fontSize(b.data.focus)];
-  const width = Math.max(textWidth(label(a), sa), textWidth(label(b), sb));
-  return radialGap(a.x, width, lineBox(Math.max(sa, sb)));
+  const size = Math.max(fontSize(a.data.focus), fontSize(b.data.focus));
+  return radialGap(a.x, Math.max(labelWidth(a), labelWidth(b)), lineBox(size));
 }
 
 /** Space wanted between two neighboring labels: the taller one's line box plus a pixel. */
@@ -530,8 +549,8 @@ function placeLabel(text: LabelText, n: Node, layout: Layout): void {
   // Horizontal: outward labels sit right of the node; letters of open nodes sit above-left,
   // clear of the link coming in from the left.
   if (layout === "h") return setSpot(text, spot(r, outward), outward ? 1 : -1);
-  const size = fontSize(n.data.focus);
-  const s = radialSpot(n.x, r, textWidth(label(n), size), size, outward);
+  const reach = isWord(n.data) ? r + RING_REACH : r;
+  const s = radialSpot(n.x, reach, labelWidth(n), fontSize(n.data.focus), outward);
   text.attr("x", round(s.x)).attr("y", round(s.y)).attr("dy", s.dy).attr("text-anchor", s.anchor);
 }
 

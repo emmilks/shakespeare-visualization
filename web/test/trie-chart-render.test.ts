@@ -87,6 +87,30 @@ describe("TrieChart", () => {
     expect(Number(target.getAttribute("y"))).toBeCloseTo(0);
   });
 
+  it("keeps a radial label off its node: measured in bold for the target, and past a word's ring", () => {
+    // Text measures 20 px wide, or 30 px in bold.
+    const measure = (bold: boolean) =>
+      ((SVGElement.prototype as unknown as { getBBox: () => DOMRect }).getBBox = function (this: SVGElement) {
+        const wide = bold && this.getAttribute("font-weight") === "700";
+        return { height: 15, width: wide ? 30 : 20 } as DOMRect;
+      });
+    const targetX = (v: ReturnType<typeof view>, bold: boolean) => {
+      measure(bold);
+      const { chart, byLabel } = setup();
+      chart.render(v, "r", true);
+      return Number(byLabel("lov").querySelector("text")!.getAttribute("x"));
+    };
+    const plain = targetX(view(), false);
+    // The bold label is 10 px wider; centered on the link, it moves out by half of that.
+    expect(targetX(view(), true)).toBeCloseTo(plain - 5, 1);
+    // A word's ring reaches 2.7 px past its dot (ring 2.5 px out, strokes 1.4 vs 1 px): its label clears that too.
+    const v = view();
+    const lov = v.root.children[0].children[1].children[0];
+    expect(lov.prefix).toBe("lov");
+    lov.word = true;
+    expect(targetX(v, false)).toBeCloseTo(plain - 2.7, 1);
+  });
+
   it("leaves the radial tree unturned when the target is the root", () => {
     const { chart, nodes } = setup();
     const v = view();

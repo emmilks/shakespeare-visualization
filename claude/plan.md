@@ -16,7 +16,7 @@ gzipped `corpus.bin`, and the "maybe never" idea of generalizing to other texts.
 ### Change process
 
 The change process (linters, tests, CRAP ≤ 8, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 111 Rust (incl. 26 for `ingest`), 6 WASM, 77 Vitest, 2 Playwright; update them
+repo root. Current test counts: 111 Rust (incl. 26 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
