@@ -6,7 +6,8 @@
 chips, five sample lines, the top 10 works and a closed "More statistics" area (see the Phase 8 section). On 2026-12-02
 CRAP analysis joined the change process and CI: first with a limit of 15 (by refactoring alone), then 8 or less, reached
 by adding unit tests for the code no test reached (the `ingest` CLI, the page, dashboard, chart drawing, worker and API
-client) and folding the tiny helpers of the first round back into normal-sized functions. On 2026-12-03 the code was
+client) and folding the tiny helpers of the first round back into normal-sized functions; on 2026-12-04 the limit
+became below 6, by refactoring alone. On 2026-12-03 the code was
 brought in line with the rules in `CLAUDE.md`: no non-null assertions or casts in the web code, Zod schemas (`zod/mini`)
 checking everything that crosses the worker boundary, no discarded `Result`s, a typed `FormatError` for `corpus.bin`,
 and checked conversions instead of truncating `as` casts. What remains is in "Later": switching to the modern edition
@@ -15,8 +16,8 @@ gzipped `corpus.bin`, and the "maybe never" idea of generalizing to other texts.
 
 ### Change process
 
-The change process (linters, tests, CRAP ≤ 8, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 111 Rust (incl. 26 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
+The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
+repo root. Current test counts: 112 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -104,6 +105,10 @@ Things to know:
   (the JSON is equal as values; a few tiny numbers are now written in exponent form). 111 Rust (incl. 26 for
   `ingest`), 6 WASM, 77 Vitest, 2 Playwright tests. `.wasm` 278 KB (115 KB gzipped); `corpus.bin` 8.7 MB (3.7 MB
   gzipped, unchanged).
+- CRAP below 6 (2026-12-04): 33 Rust and 9 TypeScript functions scored 6 to 8; refactoring (named conditions, small
+  helpers and walk-state structs, a handler table in the worker) brought every function below 6, with byte-identical
+  ingest outputs. Worst scores now 5.2 (Rust) and 5.0 (TypeScript); the scripts pass `--threshold 5.99`. 112 Rust
+  (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright tests.
 - Next: see "Later" (modern edition before publishing, deploy job when going public).
 
 ## Decisions so far

@@ -56,11 +56,12 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
    - `npm test`: Vitest. The DOM tests (`dashboard`, `trie-chart-render`, `main`, `more-stats`, `worker`) run in jsdom
      with fakes for the API, the WASM module, `ResizeObserver` and the SVG geometry d3 reads; shared results live in
      `web/test/fixtures.ts`. `main.test.ts` loads the real `index.html` markup.
-   - `npm run crap`: every function's CRAP score must be 8 or less (the tools fail scores above the threshold).
+   - `npm run crap`: every function's CRAP score must be below 6 (the scripts pass `--threshold 5.99`: the tools fail
+     scores above the threshold).
      `crap:rust` runs the workspace tests under `cargo llvm-cov` and scores them with crap4rs (cognitive complexity,
      where each `?` counts); `crap:ts` runs Vitest with V8 coverage and scores `src/` with crap4ts (cyclomatic
      complexity; anonymous callbacks aren't scored). A fully tested function scores its complexity, so keep functions
-     at complexity 8 or less and test them; untested code scores `c² + c`. Don't clutter the code with tiny untested
+     at complexity 5 or less and test them; untested code scores `c² + c`. Don't clutter the code with tiny untested
      helpers: a slightly larger function is fine if it is tested. Write function signatures on one line: crap4ts can't
      match a multi-line signature to its coverage and scores it as untested. Scripts: `web/scripts/crap-rust.mjs`,
      `web/scripts/crap-ts.mjs` (they rewrite the coverage files' absolute Windows paths to the relative ones the tools
