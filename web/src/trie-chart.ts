@@ -74,11 +74,13 @@ function pointPath(p: XY): string {
 }
 
 /** Tooltip and ARIA text for a node or stub (lines separated by "\n"). */
+function describeStub(d: Stub): string {
+  const m = d.more;
+  return `${fmt(m.nodes)} more branch${m.nodes === 1 ? "" : "es"} under “${d.parent.prefix}”: ${plural(m.words, "word")}, ${plural(m.count, "occurrence")}. Activate to show more.`;
+}
+
 function describe(d: Datum): string {
-  if (isStub(d)) {
-    const m = d.more;
-    return `${fmt(m.nodes)} more branch${m.nodes === 1 ? "" : "es"} under “${d.parent.prefix}”: ${plural(m.words, "word")}, ${plural(m.count, "occurrence")}. Activate to show more.`;
-  }
+  if (isStub(d)) return describeStub(d);
   const lines = [d.prefix || "(all words)"];
   if (d.word) lines.push(`“${d.prefix}”: ${plural(d.count, "occurrence")}`);
   const under = `${plural(d.subtree_words, "word")}, ${plural(d.subtree_count, "occurrence")}`;
@@ -494,17 +496,36 @@ export function radialSpread<T>(tree: PointNode<T>, need: Need<T> = () => LEAF_G
  */
 export function crowdedLabels<T>(tree: PointNode<T>, need: Need<T>, labelled: Test<T>, weight: Score<T>, keep: Test<T> = never) {
   const hidden = new Set<PointNode<T>>();
-  const rank = (n: PointNode<T>) => (keep(n) ? Infinity : weight(n));
+  const rank = rankBy(weight, keep);
   for (const ring of labelRings(tree, labelled)) {
     const last = hideOnRing(ring, need, rank, hidden);
-    // The ring closes: the last shown label may collide with the first one.
-    const first = ring.find((n) => !hidden.has(n));
-    if (last && first && last !== first && arcGap(last, first, true) < need(last, first)) {
-      hidden.add(rank(first) > rank(last) ? last : first);
-    }
+    closeRing(ring, last, need, rank, hidden);
   }
   return hidden;
 };
+
+/** Ranks labels by `weight`; those to `keep` rank above all. */
+function rankBy<T>(weight: Score<T>, keep: Test<T>): Score<T> {
+  return (n) => (keep(n) ? Infinity : weight(n));
+}
+
+// crap4ts can only score a function whose signature is on one line.
+// prettier-ignore
+/** The ring closes: the last shown label may collide with the first one; hides the lower-ranked. */
+function closeRing<T>(ring: PointNode<T>[], last: PointNode<T> | null, need: Need<T>, rank: Score<T>, hidden: Set<PointNode<T>>) {
+  const first = ring.find((n) => !hidden.has(n));
+  if (last && first && collides(last, first, need)) hidden.add(lower(first, last, rank));
+}
+
+/** Whether the last label of a ring and the first one (two different labels) are closer than they need. */
+function collides<T>(last: PointNode<T>, first: PointNode<T>, need: Need<T>): boolean {
+  return last !== first && arcGap(last, first, true) < need(last, first);
+}
+
+/** The lower-ranked of two labels (`b` on a tie). */
+function lower<T>(a: PointNode<T>, b: PointNode<T>, rank: Score<T>): PointNode<T> {
+  return rank(a) > rank(b) ? b : a;
+}
 
 /** Walks a ring in order, hiding the lower-ranked of two colliding labels. Returns the last label shown. */
 function hideOnRing<T>(ring: PointNode<T>[], need: Need<T>, rank: Score<T>, hidden: Set<PointNode<T>>) {
@@ -514,7 +535,7 @@ function hideOnRing<T>(ring: PointNode<T>[], need: Need<T>, rank: Score<T>, hidd
       last = n;
       continue;
     }
-    const loser: PointNode<T> = rank(n) > rank(last) ? last : n;
+    const loser: PointNode<T> = lower(n, last, rank);
     hidden.add(loser);
     if (loser === last) last = n;
   }
@@ -656,20 +677,32 @@ function neighborBranches(root: TrieNode, limit: number): string[] {
 export function mergeExpansion(view: TrieView, expanded: TrieNode): void {
   const target = findNode(view.root, expanded.id);
   if (!target) return;
-  const byId = new Map(target.children.map((c) => [c.id, c]));
-  for (const c of expanded.children) if (!byId.has(c.id)) byId.set(c.id, c);
-  const kids = [...byId.values()].sort((a, b) => (a.ch < b.ch ? -1 : a.ch > b.ch ? 1 : 0));
+  const kids = mergeChildren(target.children, expanded.children);
   target.children = kids;
-  const hidden = expanded.children.length + (expanded.more?.nodes ?? 0) - kids.length;
-  target.more =
-    hidden > 0
-      ? {
-          nodes: hidden,
-          words: target.subtree_words - (target.word ? 1 : 0) - d3.sum(kids, (k) => k.subtree_words),
-          count: target.subtree_count - target.count - d3.sum(kids, (k) => k.subtree_count),
-        }
-      : null;
+  target.more = hiddenSummary(target, expanded.children.length + (expanded.more?.nodes ?? 0) - kids.length);
   view.node_count = countNodes(view.root);
+}
+
+/** The children already shown plus the new ones, sorted by character. */
+function mergeChildren(shown: TrieNode[], added: TrieNode[]): TrieNode[] {
+  const byId = new Map(shown.map((c) => [c.id, c]));
+  for (const c of added) if (!byId.has(c.id)) byId.set(c.id, c);
+  return [...byId.values()].sort(byChar);
+}
+
+function byChar(a: TrieNode, b: TrieNode): number {
+  return a.ch < b.ch ? -1 : a.ch > b.ch ? 1 : 0;
+}
+
+/** The "+N more" of `node` with `hidden` branches: what its subtree holds besides its word and its shown children. */
+function hiddenSummary(node: TrieNode, hidden: number): More | null {
+  if (hidden <= 0) return null;
+  const kids = node.children;
+  return {
+    nodes: hidden,
+    words: node.subtree_words - (node.word ? 1 : 0) - d3.sum(kids, (k) => k.subtree_words),
+    count: node.subtree_count - node.count - d3.sum(kids, (k) => k.subtree_count),
+  };
 }
 
 export function findNode(n: TrieNode, id: number): TrieNode | null {
