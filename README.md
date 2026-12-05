@@ -203,13 +203,12 @@ cargo install cargo-llvm-cov crap4rs --locked
 (`rust-toolchain.toml` already installs the `llvm-tools-preview` component they need.)
 
 Every code change runs `npm run check` (from `web/`) and is committed only when it passes; see "Change process" in
-`claude/plan.md`. GitHub Actions (`.github/workflows/ci.yml`) runs the same linters and tests on pull requests to
-`main` and on pushes to `main`, with the tests on Ubuntu and Windows (the CRAP analysis on Ubuntu); it downloads the
-pinned copy of the modern edition and the pinned test texts and checks their hashes, because the tests depend on
-their exact text. `audit.yml`
-reports npm and Cargo security advisories without blocking, and Dependabot proposes dependency updates weekly. The Rust
-version is pinned in `rust-toolchain.toml`. Linting the workflows locally needs actionlint (`winget install
-rhysd.actionlint`).
+`claude/plan.md`. GitHub Actions (`.github/workflows/ci.yml`) runs the same linters and tests on pull requests to `main`
+and on pushes to `main`, with the tests on Ubuntu and Windows (and macOS on pushes to `main`; the CRAP analysis on
+Ubuntu); it downloads the pinned copy of the modern edition and the pinned test texts and checks their hashes, because
+the tests depend on their exact text. `audit.yml` reports npm and Cargo security advisories without blocking, and
+Dependabot proposes dependency updates weekly. The Rust version is pinned in `rust-toolchain.toml`. Linting the
+workflows locally needs actionlint (`winget install rhysd.actionlint`).
 
 The real-corpus tests read `web/public/corpus.bin` (run `npm run build:data` first). After an intended change to
 the trie view or the edition, accept new snapshots with `UPDATE_EXPECT=1 cargo test -p corpus --test real_corpus`.
