@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Api } from "../src/api";
 import { Dashboard, genreColor } from "../src/dashboard";
 import type { Kwic } from "../src/types";
-import { kwic, notFound, settle, stats, summary } from "./fixtures";
+import { bookSummary, kwic, notFound, sections, settle, stats, summary } from "./fixtures";
 
 // "More statistics" draws Observable Plot charts; here it is enough that it's called.
 const renderMore = vi.fn();
@@ -196,6 +196,55 @@ describe("Dashboard", () => {
     dash.show(null, false);
     el.innerHTML = `<button data-all-works>x</button>`;
     expect(() => el.querySelector<HTMLElement>("button")!.click()).not.toThrow();
+  });
+
+  it("shows an uploaded text by section, in the order of the text", async () => {
+    const { el, dash, api } = setup();
+    dash.setSummary(bookSummary());
+    dash.show(null, false);
+    expect(el.querySelector(".notice")!.textContent).toContain("where the text uses it");
+    const by = [...sections(4), { section: 5, name: "<b>CANTO V.</b>", count: 2, tokens: 400, per_10k: 50 }];
+    const k = kwic(1, 0, 1);
+    k.entries[0].location.scene = 5;
+    api.kwicSample.mockResolvedValueOnce(k);
+    dash.show(stats({ by_section: by }), false);
+    expect(el.querySelector("#p-works h2")!.textContent).toBe("By section");
+    expect(el.querySelector("#p-works .sub")!.textContent).toBe(
+      "Occurrences per 10,000 words, in the order of the text",
+    );
+    const rows = [...el.querySelectorAll("#p-works .bar-list li")];
+    expect(rows.map((r) => r.querySelector(".bl-label")!.firstChild!.textContent?.trim())).toEqual([
+      "Chapter 1",
+      "Chapter 2",
+      "Chapter 3",
+      "Chapter 4",
+      "<b>CANTO V.</b>",
+    ]);
+    expect(el.querySelector("#p-works b")).toBeNull();
+    expect(rows[4].getAttribute("title")).toBe("<b>CANTO V.</b>: 2 occurrences in 400 words, 50 per 10,000 words");
+    expect(el.querySelector(".genre-legend")).toBeNull();
+    expect(el.querySelector("[data-all-works]")).toBeNull();
+    // A line names the section it is in.
+    await settle();
+    expect(el.querySelector(".sample-where")!.textContent).toMatch(/^<b>CANTO V\.<\/b> · ROMEO line 1,000$/);
+  });
+
+  it("lists the 10 sections with the highest rate when there are many, and all of them on request", () => {
+    const { el, dash, click } = setup();
+    dash.setSummary(bookSummary());
+    dash.show(stats({ by_section: sections(40) }), false);
+    const names = () => [...el.querySelectorAll("#p-works .bl-label")].map((l) => l.firstChild!.textContent?.trim());
+    const sub = () => el.querySelector("#p-works .sub")!.textContent;
+    expect(names()).toEqual([40, 37, 34, 31, 28, 25, 22, 19, 16, 13].map((i) => `Chapter ${i}`));
+    expect(sub()).toBe("Occurrences per 10,000 words, the 10 highest first");
+    click("[data-all-works]");
+    expect(names()).toHaveLength(40);
+    expect(names()[0]).toBe("Chapter 1");
+    expect(sub()).toBe("Occurrences per 10,000 words, in the order of the text");
+    expect(el.querySelector("[data-all-works]")!.textContent).toBe("Show top 10");
+    click("[data-all-works]");
+    expect(names()).toHaveLength(10);
+    expect(el.querySelector("[data-all-works]")!.textContent).toBe("Show all 40 sections");
   });
 
   it("colors genres from the series palette", () => {

@@ -1,6 +1,6 @@
 // Small, hand-made results in the shapes the WASM Explorer returns (see src/types.ts),
 // shared by the DOM tests.
-import type { Genre, Kwic, NotFound, Stats, Summary, TrieNode, TrieView, WorkInfo } from "../src/types";
+import type { Genre, Kwic, NotFound, SectionCount, Stats, Summary, TrieNode, TrieView, WorkInfo } from "../src/types";
 
 const GENRES: Genre[] = ["tragedy", "comedy", "history", "romance", "poetry"];
 
@@ -39,6 +39,20 @@ export function summary(): Summary {
   };
 }
 
+/** An uploaded text: one book, read with the generic profile. */
+export function bookSummary(): Summary {
+  const book: WorkInfo = { ...summary().works[0], title: "A Tale", short: "A Tale", genre: "unknown", year: null };
+  return { ...summary(), profile: "generic", works: [{ ...book, kind: "book" }], tokens: [5000, 5000] };
+}
+
+/** `n` sections named "Chapter 1"…; the word is in every third one, most often (per 10k) in the last of those. */
+export function sections(n: number): SectionCount[] {
+  return Array.from({ length: n }, (_, i) => {
+    const count = i % 3 === 0 ? 1 + i : 0;
+    return { section: i + 1, name: `Chapter ${i + 1}`, count, tokens: 1000, per_10k: count * 10 };
+  });
+}
+
 /** Stats for "love": in all 12 works, two collocates, two speakers. */
 export function stats(o: Partial<Stats> = {}): Stats {
   return {
@@ -61,6 +75,7 @@ export function stats(o: Partial<Stats> = {}): Stats {
       per_10k: (12 - i) / 1.5,
     })),
     by_genre: GENRES.map((genre, i) => ({ genre, count: i, tokens: 1000, per_10k: i })),
+    by_section: [],
     works_containing: 12,
     dispersion_dp: 0.31,
     top_speakers: [

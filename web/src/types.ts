@@ -65,6 +65,17 @@ export const WorkCountSchema = z.object({
 });
 export type WorkCount = z.infer<typeof WorkCountSchema>;
 
+/** A word's count in one section of an uploaded text (its chapters, books, letters or equal parts). */
+export const SectionCountSchema = z.object({
+  section: z.number(),
+  /** The section's heading as in the text, or "Part N". From the file: show it only as text. */
+  name: z.string(),
+  count: z.number(),
+  tokens: z.number(),
+  per_10k: z.number(),
+});
+export type SectionCount = z.infer<typeof SectionCountSchema>;
+
 export const GenreCountSchema = z.object({
   genre: GenreSchema,
   count: z.number(),
@@ -125,6 +136,8 @@ export const StatsSchema = z.object({
   words: z.array(z.tuple([z.string(), z.number()])),
   by_work: z.array(WorkCountSchema),
   by_genre: z.array(GenreCountSchema),
+  /** Per section, in reading order; empty for Shakespeare. */
+  by_section: z.array(SectionCountSchema),
   works_containing: z.number(),
   dispersion_dp: z.number(),
   top_speakers: z.array(SpeakerCountSchema),

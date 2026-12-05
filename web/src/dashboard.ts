@@ -5,7 +5,7 @@
 
 import type { Api } from "./api";
 import { cap, esc, fmt, fmt1, place, plural } from "./format";
-import type { Genre, Kwic, KwicEntry, NotFound, Stats, Summary, WorkInfo } from "./types";
+import type { Genre, Kwic, KwicEntry, NotFound, SectionCount, Stats, Summary, WorkInfo } from "./types";
 import { barList, panel, type BarItem } from "./widgets";
 
 export interface DashboardEvents {
@@ -21,6 +21,8 @@ export const genreColor = (g: Genre) => {
 const SAMPLE = 5;
 const PAGE = 20;
 const TOP_WORKS = 10;
+/** An uploaded text with more sections than this lists its top 10 first, like the works. */
+const MAX_SECTIONS = 30;
 const CHIPS = 8;
 const MORE_KEY = "dash.moreOpen";
 
@@ -28,6 +30,14 @@ export interface WorkRow {
   work: WorkInfo;
   count: number;
   per10k: number;
+}
+
+/** Sections that contain the query, highest rate first (ties: in reading order), at most `n`. */
+export function topSections(rows: SectionCount[], n: number): SectionCount[] {
+  return rows
+    .filter((r) => r.count > 0)
+    .sort((a, b) => b.per_10k - a.per_10k || a.section - b.section)
+    .slice(0, n);
 }
 
 /** Works that contain the query, highest rate first (ties: more occurrences first). */
@@ -94,7 +104,12 @@ export class Dashboard {
     this.stats = result?.found ? result : null;
     this.el.scrollTop = 0;
     if (this.stats) this.showStats(this.stats);
-    else this.el.innerHTML = EMPTY;
+    else this.el.innerHTML = emptyNotice(this.isBook());
+  }
+
+  /** An uploaded text: one work, counted section by section, without speakers or genres. */
+  private isBook(): boolean {
+    return this.summary?.profile === "generic";
   }
 
   private showStats(s: Stats): void {
@@ -102,7 +117,7 @@ export class Dashboard {
     this.el.innerHTML = [
       this.chips(s),
       panel("lines", "In context", "", `<div class="lines"><p class="empty">Loading lines…</p></div>`),
-      panel("works", "Where it’s used", "Occurrences per 10,000 words, highest first", this.works(s)),
+      panel("works", this.isBook() ? "By section" : "Where it’s used", this.placesSub(s), this.places(s)),
       moreArea(open),
     ].join("");
     const more = this.el.querySelector<HTMLDetailsElement>("#more");
@@ -161,8 +176,10 @@ export class Dashboard {
     return `${this.seq}:${this.allLines}:${this.kwicOffset}`;
   }
 
-  /** "Hamlet 3.1", "Sonnets 18". */
+  /** "Hamlet 3.1", "Sonnets 18"; in an uploaded text, the section's name ("Chapter 3"). */
   private where(e: KwicEntry): string {
+    const section = this.isBook() && this.stats?.by_section.find((r) => r.section === e.location.scene);
+    if (section) return section.name;
     return place({ ...e.location, speaker: null }, this.summary?.works[e.location.work]).replace(
       / \(line [\d,]+\)$/,
       "",
@@ -195,18 +212,40 @@ export class Dashboard {
       <button type="button" class="text-button" data-all-lines>Show fewer lines</button>`;
   }
 
-  // --- Where it's used ------------------------------------------------------------
+  // --- Where it's used / By section -------------------------------------------------
+
+  /** Shakespeare's works by rate, or an uploaded text's sections. */
+  private places(s: Stats): string {
+    return this.isBook() ? this.sections(s) : this.works(s);
+  }
+
+  private placesSub(s: Stats): string {
+    const per = "Occurrences per 10,000 words";
+    if (!this.isBook()) return `${per}, highest first`;
+    return this.sectionsInOrder(s) ? `${per}, in the order of the text` : `${per}, the ${TOP_WORKS} highest first`;
+  }
 
   private works(s: Stats): string {
     const rows = worksByRate(s, this.summary?.works ?? []);
     const shown = this.allWorks ? rows : rows.slice(0, TOP_WORKS);
-    return `${genreLegend(shown)}${barList(shown.map(workBar), "Not in any work.")}${this.worksToggle(rows.length)}`;
+    return `${genreLegend(shown)}${barList(shown.map(workBar), "Not in any work.")}${this.toggle(rows.length, TOP_WORKS, "works")}`;
   }
 
-  /** "Show all N works" / "Show top 10", when there are more works than the top list. */
-  private worksToggle(n: number): string {
-    if (n <= TOP_WORKS) return "";
-    const text = this.allWorks ? `Show top ${TOP_WORKS}` : `Show all ${n} works`;
+  /** Every section in reading order, unless there are many: then the top 10 until "Show all". */
+  private sectionsInOrder(s: Stats): boolean {
+    return this.allWorks || s.by_section.length <= MAX_SECTIONS;
+  }
+
+  private sections(s: Stats): string {
+    const rows = this.sectionsInOrder(s) ? s.by_section : topSections(s.by_section, TOP_WORKS);
+    const list = barList(rows.map(sectionBar), "This text has no sections.");
+    return `${list}${this.toggle(s.by_section.length, MAX_SECTIONS, "sections")}`;
+  }
+
+  /** "Show all N works" / "Show top 10", when there are more than `limit` rows. */
+  private toggle(n: number, limit: number, noun: string): string {
+    if (n <= limit) return "";
+    const text = this.allWorks ? `Show top ${TOP_WORKS}` : `Show all ${n} ${noun}`;
     return `<button type="button" class="text-button" data-all-works>${text}</button>`;
   }
 
@@ -263,12 +302,17 @@ export class Dashboard {
   private toggleAllWorks(s: Stats): void {
     this.allWorks = !this.allWorks;
     const body = this.el.querySelector("#p-works .body");
-    if (body) body.innerHTML = this.works(s);
+    if (body) body.innerHTML = this.places(s);
+    const sub = this.el.querySelector("#p-works .sub");
+    if (sub) sub.textContent = this.placesSub(s);
     this.el.querySelector<HTMLElement>("#p-works [data-all-works]")?.focus();
   }
 }
 
-const EMPTY = `<p class="notice">Search a word to see the lines it appears in, the words it keeps company with, and where Shakespeare uses it.</p>`;
+function emptyNotice(book: boolean): string {
+  const where = book ? "where the text uses it" : "where Shakespeare uses it";
+  return `<p class="notice">Search a word to see the lines it appears in, the words it keeps company with, and ${where}.</p>`;
+}
 
 /** The closed (or remembered open) "More statistics" area; its charts load on first open. */
 function moreArea(open: boolean): string {
@@ -283,6 +327,16 @@ function workBar(r: WorkRow): BarItem {
     display: fmt1(r.per10k),
     title: `${r.work.title} (${cap(r.work.genre)}${r.work.year ? `, ${r.work.year}` : ""}): ${plural(r.count, "occurrence")}, ${fmt1(r.per10k)} per 10,000 words`,
     color: genreColor(r.work.genre),
+  };
+}
+
+function sectionBar(r: SectionCount): BarItem {
+  return {
+    label: r.name,
+    sub: plural(r.count, "time"),
+    value: r.per_10k,
+    display: fmt1(r.per_10k),
+    title: `${r.name}: ${plural(r.count, "occurrence")} in ${plural(r.tokens, "word")}, ${fmt1(r.per_10k)} per 10,000 words`,
   };
 }
 
