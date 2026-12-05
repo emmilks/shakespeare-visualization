@@ -35,6 +35,7 @@ describe("More statistics", () => {
     expect([...el.querySelectorAll("h2")].map((h) => h.textContent)).toEqual([
       "Position in the text",
       "Rank and frequency",
+      "Word frequencies",
     ]);
     expect(el.querySelector("#p-position .sub")!.textContent).toBe(
       "Where “love” falls between the first and last line of the text",

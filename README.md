@@ -126,9 +126,10 @@ dashboard lists the corpus's 5 most frequent words (leaving out function words s
 near") with their occurrences and rate per 10,000 words; its Most / Least switch shows the 5 least frequent instead (the
 first words in the text that occur only once, and how many more do). Beside it (below on narrow screens)
 the dashboard shows the words it is often near, five lines from different works (with "Show all lines" for the full,
-paged concordance) and the works that use it most. Speakers, position in the play, use over time and the
-rank–frequency curve are under "More statistics". Click any word to search it. The URL keeps the state:
-`?w=love&stage=0&layout=h`.
+paged concordance) and the works that use it most. Speakers, position in the play, use over time, the
+rank–frequency curve and a histogram of word frequencies (how many words occur once, twice, 3–4 times…) are under
+"More statistics". The histogram is self-contained; `web/src/freq-histogram.ts` lists what to delete to remove it.
+Click any word to search it. The URL keeps the state: `?w=love&stage=0&layout=h`.
 
 **Open a text…** explores a plain text file of your own instead (`.txt`, UTF-8, up to 15 MB): a Project Gutenberg
 book, for example. Sections are found from its headings (`CHAPTER IV.`, `BOOK I`, `Letter 2`…); a Shakespeare play or

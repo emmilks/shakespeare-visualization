@@ -33,6 +33,15 @@ export function summary(): Summary {
       [{ word: "abed", count: 1, per_10k: 0.01 }],
     ],
     once: [9_412, 9_500],
+    freq_bins: [
+      [
+        { lo: 1, hi: 1, words: 9_412 },
+        { lo: 2, hi: 2, words: 3_100 },
+        { lo: 3, hi: 4, words: 2_000 },
+        { lo: 5, hi: 8, words: 1 },
+      ],
+      [{ lo: 1, hi: 1, words: 9_500 }],
+    ],
     zipf: [
       [
         [1, 30_000],

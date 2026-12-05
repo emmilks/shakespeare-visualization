@@ -131,3 +131,13 @@ test("the word list switches to the least frequent words", async ({ page }) => {
   await page.locator("#p-top").getByLabel("Most").check();
   await expect(rows.first()).toHaveAttribute("title", "lord: 2,745 occurrences, 31 per 10,000 words");
 });
+
+test("More statistics shows the word-frequency histogram", async ({ page }) => {
+  await page.goto("/?w=love");
+  await expect(page.locator("#info")).toContainText("love · ");
+  await page.getByText("More statistics").click();
+  await expect(page.locator("#p-freq svg").first()).toBeVisible();
+  const rows = page.locator("#p-freq tbody tr");
+  await expect(rows.first()).toHaveText("112,608");
+  await expect(rows.last()).toHaveText("2,049–4,0962");
+});

@@ -20,7 +20,7 @@ deploy job (and maybe a bundle-size check) when going public, and optional speak
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 181 Rust (incl. 31 for `ingest`), 9 WASM, 108 Vitest, 12 Playwright; update them
+repo root. Current test counts: 183 Rust (incl. 31 for `ingest`), 9 WASM, 111 Vitest, 13 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -155,6 +155,11 @@ Things to know:
   first-seen order) and a note with how many more occur once (`once`; 12,608 in Shakespeare's spoken text). Rare
   rates show two significant digits (`fmtRate`, "0.011") and the bars share the most frequent word's scale. 181 Rust
   (incl. 31 for `ingest`), 9 WASM, 108 Vitest, 12 Playwright tests.
+- Issue #10 (2026-12-05, the user's GitHub issue): "Word frequencies" in More statistics is a histogram of distinct
+  words per doubling bin of occurrences (1, 2, 3–4, 5–8, …; the user chose doubling bins over linear ones), without
+  function words, with a table view. The user wants it easy to remove, so it lives in
+  `crates/corpus/src/freq_hist.rs` and `web/src/freq-histogram.ts`, whose header lists every line to delete. 183 Rust
+  (incl. 31 for `ingest`), 9 WASM, 111 Vitest, 13 Playwright tests.
 - Next: see "Later" (deploy job when going public).
 
 ## Generalizing to any text

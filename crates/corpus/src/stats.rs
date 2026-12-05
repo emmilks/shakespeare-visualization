@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use crate::freq_hist::{freq_bins, FreqBin};
 use crate::ids::{to_u16, to_u32};
 use crate::index::{genre_index, mode, Index, GENRES};
 use crate::json;
@@ -733,7 +734,7 @@ pub fn once_count(ix: &Index, m: usize) -> u64 {
 }
 
 /// The ids of the words counted in mode `m`, without [`STOPWORDS`], in first-seen order.
-fn content_words(ix: &Index, m: usize) -> impl Iterator<Item = usize> + '_ {
+pub(crate) fn content_words(ix: &Index, m: usize) -> impl Iterator<Item = usize> + '_ {
     let counts = &ix.counts[m];
     (0..counts.len()).filter(move |&w| counts[w] > 0 && !STOPWORDS.contains(&ix.corpus.vocab[w].as_str()))
 }
@@ -767,6 +768,8 @@ struct Summary<'a> {
     rare_words: [Vec<TopWord>; 2],
     /// Per mode, how many words (without function words) occur exactly once.
     once: [u64; 2],
+    /// The word-frequency histogram per mode (see [`crate::freq_hist`]).
+    freq_bins: [Vec<FreqBin>; 2],
     zipf: [Vec<(u32, u64)>; 2],
 }
 
@@ -799,6 +802,7 @@ pub fn corpus_summary(ix: &Index) -> String {
         top_words: [top_words(ix, 0, TOP_WORDS), top_words(ix, 1, TOP_WORDS)],
         rare_words: [rare_words(ix, 0, TOP_WORDS), rare_words(ix, 1, TOP_WORDS)],
         once: [once_count(ix, 0), once_count(ix, 1)],
+        freq_bins: [freq_bins(ix, 0), freq_bins(ix, 1)],
         zipf: [ix.zipf_curve(0, 60), ix.zipf_curve(1, 60)],
     })
 }

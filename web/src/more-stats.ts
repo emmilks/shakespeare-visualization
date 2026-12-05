@@ -3,6 +3,7 @@
 
 import * as Plot from "@observablehq/plot";
 import { esc, fmt, fmt1, fmt2, plural } from "./format";
+import { freqChart, freqPanel } from "./freq-histogram";
 import type { Genre, SpeakerCount, Stats, Summary, WorkCount } from "./types";
 import { barList, panel, table } from "./widgets";
 
@@ -22,17 +23,18 @@ interface ZipfMark {
 }
 
 /**
- * Fills `el` with the rate sentence, the speakers list and three charts; for an uploaded text (one book, without
- * speakers or years), the rate sentence and two charts.
+ * Fills `el` with the rate sentence, the speakers list and four charts; for an uploaded text (one book, without
+ * speakers or years), the rate sentence and three charts.
  */
 export function renderMore(el: HTMLElement, s: Stats, summary: Summary, stage: boolean): void {
   const book = summary.profile === "generic";
-  el.innerHTML = [`<p class="rate">${rateLine(s, book)}</p>`, ...panels(s, book)].join("");
+  el.innerHTML = [`<p class="rate">${rateLine(s, book)}</p>`, ...panels(s, book), freqPanel(summary, stage)].join("");
   const width = (id: string) => el.querySelector<HTMLElement>(`#p-${id} .body`)?.clientWidth || 420;
   const put = (id: string, chart: Element) => el.querySelector(`#p-${id} .plot`)?.replaceChildren(chart);
   put("position", positionChart(s, width("position"), book ? "text" : "play"));
   if (!book) put("time", timeChart(s, summary, width("time")));
   put("zipf", zipfChart(s, summary, stage, width("zipf")));
+  put("freq", freqChart(summary, stage, width("freq")));
 }
 
 /** The panels, charts still empty: Shakespeare's speakers and years only for Shakespeare. */
