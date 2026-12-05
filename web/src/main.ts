@@ -3,9 +3,10 @@ import { Api } from "./api";
 import { parseLayout, readState, writeState, type AppState } from "./state";
 import { Dashboard } from "./dashboard";
 import { fmt } from "./format";
-import { corpusLine, notFoundLine, statsLine } from "./summary-line";
+import { corpusLine, notFoundLine, statsLine, uploadLine } from "./summary-line";
 import { describeView, mergeExpansion, TrieChart } from "./trie-chart";
 import type { NotFound, Stats, Summary, TrieNode, TrieView } from "./types";
+import { readUpload } from "./upload";
 
 const api = new Api();
 declare global {
@@ -29,6 +30,11 @@ const stageBox = $<HTMLInputElement>("#stage");
 const info = $<HTMLElement>("#info");
 const trieText = $<HTMLElement>("#trie-text");
 const layoutRadios = [...document.querySelectorAll<HTMLInputElement>("input[name='layout']")];
+const heading = $<HTMLElement>("h1");
+const uploadInput = $<HTMLInputElement>("#upload");
+const backButton = $<HTMLButtonElement>("#back");
+const status = $<HTMLElement>("#corpus-status");
+const SHAKESPEARE = "Shakespeare Trie Explorer";
 let state: AppState = readState();
 let view: TrieView | null = null;
 let summary: Summary | null = null;
@@ -76,7 +82,7 @@ async function update(push: boolean): Promise<void> {
 
   dashboard.show(s, state.stage);
   writeState(state, push);
-  document.title = w.trim() ? `${w.trim()} — Shakespeare Trie Explorer` : "Shakespeare Trie Explorer";
+  document.title = w.trim() ? `${w.trim()} — ${heading.textContent}` : (heading.textContent ?? SHAKESPEARE);
 }
 
 function search(w: string, push: boolean): void {
@@ -101,6 +107,57 @@ function renderInfo(v: TrieView, s: Stats | NotFound | null): void {
   else if (!s.found) info.innerHTML = notFoundLine(s, state.stage, v.target_prefix);
   else info.innerHTML = statsLine(s, summary?.works.length ?? s.by_work.length);
 }
+
+// --- Uploaded texts -----------------------------------------------------------
+
+/** Shows `text` under the controls, as text (it can quote a file name or title); `error` marks a refusal. */
+function showStatus(text: string, error = false): void {
+  status.textContent = text;
+  status.hidden = !text;
+  status.classList.toggle("error", error);
+}
+
+/** Puts the page on the corpus `s` describes, an uploaded text or Shakespeare's, and searches again. */
+function useCorpus(s: Summary, uploaded: boolean): void {
+  summary = s;
+  dashboard.setSummary(s);
+  backButton.hidden = !uploaded;
+  heading.textContent = uploaded ? `Trie Explorer: ${s.works[0]?.short ?? "your text"}` : SHAKESPEARE;
+  view = null;
+  chart.reset();
+  void update(false);
+}
+
+/** Checks `file` here, has the worker check and build it, and switches to it; a refusal leaves the page as it was. */
+async function openFile(file: File): Promise<void> {
+  uploadInput.disabled = true;
+  showStatus(`Reading ${file.name}…`);
+  try {
+    const s = await api.loadText(await readUpload(file));
+    useCorpus(s, true);
+    showStatus(uploadLine(s, file.name));
+  } catch (e) {
+    showStatus(`${file.name} was not opened. ${e instanceof Error ? e.message : String(e)}`, true);
+  } finally {
+    uploadInput.disabled = false;
+  }
+}
+
+uploadInput.addEventListener("change", () => {
+  const file = uploadInput.files?.[0];
+  uploadInput.value = ""; // so choosing the same file again opens it again
+  if (file) void openFile(file);
+});
+
+backButton.addEventListener("click", () => {
+  api
+    .useShakespeare()
+    .then((s) => {
+      useCorpus(s, false);
+      showStatus("");
+    })
+    .catch((e: unknown) => showStatus(`Could not go back to Shakespeare: ${String(e)}`, true));
+});
 
 // --- Controls ---------------------------------------------------------------
 

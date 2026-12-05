@@ -26,6 +26,13 @@
         </fieldset>
         <button type="button" id="fit" title="Zoom to the whole tree">Fit</button>
       </form>
+      <div class="corpus-controls">
+        <label class="file-button" title="Explore a plain text file of your own (.txt, UTF-8, up to 15 MB)">
+          <input id="upload" class="visually-hidden" type="file" accept=".txt,text/plain"> Open a text…
+        </label>
+        <button type="button" id="back" hidden>Back to Shakespeare</button>
+      </div>
+      <p id="corpus-status" class="corpus-status" role="status" hidden></p>
     </header>
     <main id="app">
       <section class="viz" aria-label="Trie">

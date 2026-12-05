@@ -27,6 +27,7 @@
   --series-4: #eda100;
   --series-5: #e87ba4;
   --mark-bg: #fde8b4;
+  --error: #b91c1c;
   --plot-background: var(--surface);
 }
 
@@ -43,6 +44,7 @@
     --sibling: #94a3b8;
     --link: #64748b;
     --fg-2: #c3c2b7;
+    --error: #f87171;
     --axis: #45474b;
     --series-1: #3987e5;
     --series-2: #d95926;
@@ -97,6 +99,44 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 0.9rem;
+}
+
+/* "Open a text…": a label styled as a button around a hidden file input. */
+.corpus-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.file-button {
+  font-size: 0.9rem;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.file-button:has(input:focus-visible) {
+  outline: 2px solid var(--descendant);
+  outline-offset: 2px;
+}
+
+.file-button:has(input:disabled) {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* What was opened, or why a file was refused: a full-width line under the controls. */
+.corpus-status {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--fg-2);
+}
+
+.corpus-status.error {
+  color: var(--error);
 }
 
 input[type="search"] {

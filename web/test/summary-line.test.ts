@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { worksByRate } from "../src/dashboard";
-import { corpusLine, statsLine, topPercent } from "../src/summary-line";
+import { corpusLine, statsLine, topPercent, uploadLine } from "../src/summary-line";
 import type { Stats, Summary, WorkInfo } from "../src/types";
 
 const text = (html: string) => {
@@ -128,5 +128,41 @@ describe("worksByRate", () => {
       ],
     });
     expect(worksByRate(s, works).map((r) => r.work.id)).toEqual([2, 3, 1]);
+  });
+});
+
+describe("uploadLine", () => {
+  const work = (title: string): WorkInfo => ({
+    id: 0,
+    title,
+    short: title,
+    genre: "unknown",
+    year: null,
+    kind: "book",
+    tokens: [75_012, 75_012],
+  });
+  const opened = (profile: Summary["profile"], works: WorkInfo[], warnings: string[] = []): Summary => ({
+    profile,
+    edition: "unknown",
+    warnings,
+    tokens: [75_012, 75_012],
+    vocab_size: [7_072, 7_072],
+    works,
+    zipf: [[], []],
+  });
+
+  it("names the opened text and its size, then any warnings", () => {
+    const s = opened("generic", [work("Frankenstein")], ["2 words were longer than 100 characters and skipped."]);
+    expect(uploadLine(s, "pg84.txt")).toBe(
+      "Exploring “Frankenstein” (pg84.txt): 75,012 words, 7,072 distinct. " +
+        "2 words were longer than 100 characters and skipped.",
+    );
+  });
+
+  it("says when a file was read as Shakespeare, and names it by its file when it holds several works", () => {
+    const s = opened("shakespeare", [work("Hamlet"), work("The Sonnets")]);
+    expect(uploadLine(s, "works.txt")).toBe(
+      "Exploring “works.txt” (works.txt): 75,012 words, 7,072 distinct. Read as Shakespeare: acts, scenes and speakers.",
+    );
   });
 });

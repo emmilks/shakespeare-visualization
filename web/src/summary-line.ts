@@ -52,6 +52,14 @@ export function notFoundLine(s: NotFound, stage: boolean, targetPrefix: string):
   return `<b>“${esc(s.query)}”</b> is not in the corpus (${mode})${stageOnly}.${suggest}${prefix}`;
 }
 
+/** The status line for an opened file: its title, size and anything segmentation noticed. Plain text. */
+export function uploadLine(s: Summary, fileName: string): string {
+  const title = s.works.length === 1 ? s.works[0].title : fileName;
+  const words = `${plural(s.tokens[0], "word")}, ${fmt(s.vocab_size[0])} distinct`;
+  const shakespeare = s.profile === "shakespeare" ? " Read as Shakespeare: acts, scenes and speakers." : "";
+  return [`Exploring “${title}” (${fileName}): ${words}.${shakespeare}`, ...s.warnings].join(" ");
+}
+
 /** The line shown when nothing is searched: corpus totals. */
 export function corpusLine(summary: Summary | null, stage: boolean): string {
   const mode = stage ? "all text" : "spoken text";

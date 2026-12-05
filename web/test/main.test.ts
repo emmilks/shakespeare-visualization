@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // The page wiring in main.ts, on the real index.html markup with a fake API.
+import { Blob as NodeBlob } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { findNode } from "../src/trie-chart";
@@ -31,11 +32,21 @@ vi.mock("../src/api", async () => {
     kwic = vi.fn(() => Promise.resolve(kwic(30, 0, 20)));
     kwicSample = vi.fn(() => Promise.resolve(kwic(30, 0, 5)));
     expand = vi.fn((id: number) => Promise.resolve(expansion(findNode(this.last!.root, id)!)));
+    /** Like the worker: refuses a text with a control character (the page's own checks let U+0001 through). */
+    loadText = vi.fn((bytes: Uint8Array) => {
+      if (bytes.includes(1)) return Promise.reject(new Error("Line 1 contains the control character U+0001."));
+      const work = { ...summary().works[0], title: "<img src=x onerror=alert(1)> A Tale", short: "A Tale" };
+      const warnings = ["1 word was longer than 100 characters and skipped."];
+      return Promise.resolve({ ...summary(), profile: "generic", works: [{ ...work, kind: "book" }], warnings });
+    });
+    useShakespeare = vi.fn(() => Promise.resolve(summary()));
   }
   return { Api };
 });
 
 interface FakeApi {
+  loadText: ReturnType<typeof vi.fn>;
+  useShakespeare: ReturnType<typeof vi.fn>;
   stats: ReturnType<typeof vi.fn>;
   complete: ReturnType<typeof vi.fn>;
   expand: ReturnType<typeof vi.fn>;
@@ -69,6 +80,23 @@ async function submit(w: string) {
   $<HTMLFormElement>("#search").requestSubmit();
   await settle();
 }
+
+/** A file the user could pick. jsdom's File has no arrayBuffer() (browsers' do), so it reads through Node's Blob. */
+function userFile(parts: (string | Uint8Array<ArrayBuffer>)[], name: string): File {
+  const f = new File(parts, name);
+  Object.defineProperty(f, "arrayBuffer", { value: () => new NodeBlob(parts).arrayBuffer() });
+  return f;
+}
+
+/** Chooses `files` in the "Open a text…" input. */
+async function pick(...files: File[]) {
+  const upload = $<HTMLInputElement>("#upload");
+  Object.defineProperty(upload, "files", { configurable: true, value: files });
+  upload.dispatchEvent(new Event("change"));
+  await settle();
+}
+
+const status = () => $("#corpus-status");
 
 beforeAll(async () => {
   stubBrowser();
@@ -176,6 +204,48 @@ describe("the page", () => {
     expect($<HTMLInputElement>("#stage").checked).toBe(true);
     expect($<HTMLInputElement>("input[value='h']").checked).toBe(true);
     expect(info()).toContain("“lvoe” is not in the corpus (all text)");
+  });
+
+  it("opens a text file, shows what it is as text, and goes back to Shakespeare", async () => {
+    await pick();
+    expect(api().loadText).not.toHaveBeenCalled();
+    const tale = "CHAPTER I.\n\nThe cat sat.";
+    await pick(userFile([tale], "tale.txt"));
+    // The bytes sent are the file's (compared as text: jsdom's and Node's Uint8Arrays are different classes).
+    expect(new TextDecoder().decode(api().loadText.mock.lastCall?.[0])).toBe(tale);
+    expect(status().hidden).toBe(false);
+    expect(status().textContent).toBe(
+      "Exploring “<img src=x onerror=alert(1)> A Tale” (tale.txt): 813,923 words, 28,107 distinct. " +
+        "1 word was longer than 100 characters and skipped.",
+    );
+    expect(status().querySelector("img")).toBeNull();
+    expect(status().classList.contains("error")).toBe(false);
+    expect($("h1").textContent).toBe("Trie Explorer: A Tale");
+    expect(document.title).toMatch(/ — Trie Explorer: A Tale$/);
+    expect($<HTMLInputElement>("#upload").disabled).toBe(false);
+    expect($("#back").hidden).toBe(false);
+
+    $("#back").click();
+    await settle();
+    expect(api().useShakespeare).toHaveBeenCalledTimes(1);
+    expect($("#back").hidden).toBe(true);
+    expect(status().hidden).toBe(true);
+    expect($("h1").textContent).toBe("Shakespeare Trie Explorer");
+  });
+
+  it("refuses a file that isn't plain text, here or in the worker, and stays on the corpus it had", async () => {
+    api().loadText.mockClear();
+    await pick(userFile(["%PDF-1.7"], "notes.pdf"));
+    expect(status().textContent).toBe("notes.pdf was not opened. Only plain text files (.txt) can be opened.");
+    expect(status().classList.contains("error")).toBe(true);
+    await pick(userFile([new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00])], "thesis.txt"));
+    expect(status().textContent).toMatch(/^thesis\.txt was not opened\. This file is a ZIP archive/);
+    expect(api().loadText).not.toHaveBeenCalled();
+    await pick(userFile(["bell\u0001"], "bell.txt"));
+    expect(api().loadText).toHaveBeenCalledTimes(1);
+    expect(status().textContent).toBe("bell.txt was not opened. Line 1 contains the control character U+0001.");
+    expect($("h1").textContent).toBe("Shakespeare Trie Explorer");
+    expect($("#back").hidden).toBe(true);
   });
 
   it("says when the corpus can't be loaded", async () => {

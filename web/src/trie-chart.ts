@@ -298,6 +298,15 @@ export class TrieChart {
     if (fit) this.fit(0.3);
   }
 
+  /** Forgets the drawing, so the next render starts afresh: after the corpus changes, node ids mean other nodes. */
+  reset(): void {
+    this.svg.interrupt();
+    this.linkG.selectAll("*").interrupt().remove();
+    this.nodeG.selectAll("*").interrupt().remove();
+    this.prev = new Map();
+    this.nodes = [];
+  }
+
   /** Where a new node or link starts its transition: its parent's old (or new) position. */
   private startOf(n: Node, pos: Map<string, XY>): XY {
     const pk = parentKey(n);

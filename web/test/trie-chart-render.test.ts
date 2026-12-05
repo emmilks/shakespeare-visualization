@@ -28,6 +28,18 @@ function setup() {
 }
 
 describe("TrieChart", () => {
+  it("forgets its drawing on reset, so a new corpus is drawn afresh", () => {
+    const { chart, nodes, el } = setup();
+    chart.render(view(), "h", true);
+    expect(nodes()).toHaveLength(10);
+    chart.reset();
+    expect(nodes()).toHaveLength(0);
+    expect(el.querySelectorAll("path")).toHaveLength(0);
+    chart.fit();
+    chart.render(view(), "r", true);
+    expect(nodes()).toHaveLength(10);
+  });
+
   it("draws every node with its label, role, ring and description", () => {
     const { el, chart, nodes, byLabel } = setup();
     const v = view();
