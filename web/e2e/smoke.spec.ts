@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-// One pass through the main features on the real corpus (1994 edition numbers).
+// One pass through the main features on the real corpus (numbers from the current Gutenberg edition of eBook #100).
 
 test("search, trie, expand, layouts and the streamlined dashboard", async ({ page }) => {
   const errors: string[] = [];
@@ -11,7 +11,7 @@ test("search, trie, expand, layouts and the streamlined dashboard", async ({ pag
 
   await page.goto("/?w=love");
   const info = page.locator("#info");
-  await expect(info).toHaveText("love · 2,039 occurrences · rank 65 (top 0.23%) · in 38 of 38 works");
+  await expect(info).toHaveText("love · 2,285 occurrences · rank 63 (top 0.22%) · in 44 of 44 works");
 
   // Trie: the target node is drawn and described as text.
   await expect(page.locator("g.node.role-target")).toHaveCount(1);
@@ -20,14 +20,14 @@ test("search, trie, expand, layouts and the streamlined dashboard", async ({ pag
   );
 
   // Often near, sample lines from five different works, top 10 works.
-  await expect(page.locator(".near .chip").first()).toHaveText("hate");
+  await expect(page.locator(".near .chip").first()).toHaveText("dear");
   const samples = page.locator("#p-lines .sample");
   await expect(samples).toHaveCount(5);
   const where = await page.locator("#p-lines .sample-where").allInnerTexts();
   expect(new Set(where.map((w) => w.split(/ \d| ·/)[0])).size).toBe(5);
   await expect(page.locator("#p-works .bar-list li")).toHaveCount(10);
-  await page.getByRole("button", { name: "Show all 38 works" }).click();
-  await expect(page.locator("#p-works .bar-list li")).toHaveCount(38);
+  await page.getByRole("button", { name: "Show all 44 works" }).click();
+  await expect(page.locator("#p-works .bar-list li")).toHaveCount(44);
 
   // No tiles, and Observable Plot is not loaded until "More statistics" opens.
   await expect(page.locator(".tiles")).toHaveCount(0);
@@ -38,11 +38,11 @@ test("search, trie, expand, layouts and the streamlined dashboard", async ({ pag
   expect(plotRequests.length).toBeGreaterThan(0);
 
   // All lines, paged.
-  await page.getByRole("button", { name: "Show all 2,039 lines" }).click();
+  await page.getByRole("button", { name: "Show all 2,285 lines" }).click();
   const pager = page.locator("#p-lines .pager span").first();
-  await expect(pager).toHaveText("1–20 of 2,039");
+  await expect(pager).toHaveText("1–20 of 2,285");
   await page.locator("#p-lines [data-page='1']").first().click();
-  await expect(pager).toHaveText("21–40 of 2,039");
+  await expect(pager).toHaveText("21–40 of 2,285");
 
   // A "+N" stub opens more branches.
   const stub = page.getByRole("button", { name: /more branches under “lo”/ });
@@ -59,9 +59,9 @@ test("search, trie, expand, layouts and the streamlined dashboard", async ({ pag
   // Clicking a collocate chip searches it; the back button returns.
   await page.locator(".near [data-word='hate']").click();
   await expect(page).toHaveURL(/w=hate/);
-  await expect(info).toContainText("177 occurrences");
+  await expect(info).toContainText("186 occurrences");
   await page.goBack();
-  await expect(info).toContainText("2,039 occurrences");
+  await expect(info).toContainText("2,285 occurrences");
 
   // Typing a word that only occurs in stage directions, then turning stage text on.
   await page.locator("#q").fill("exeunt");
@@ -69,7 +69,7 @@ test("search, trie, expand, layouts and the streamlined dashboard", async ({ pag
   await expect(info).toContainText("only occurs in speaker names or stage directions");
   await expect(page.locator("#dash .notice")).toBeVisible();
   await page.getByRole("button", { name: "include stage text" }).click();
-  await expect(info).toContainText("1,035 occurrences");
+  await expect(info).toContainText("1,095 occurrences");
   await expect(page).toHaveURL(/stage=1/);
 
   expect(errors).toEqual([]);
@@ -77,7 +77,7 @@ test("search, trie, expand, layouts and the streamlined dashboard", async ({ pag
 
 test("keyboard: / focuses search, Enter on a trie node searches it", async ({ page }) => {
   await page.goto("/?w=love");
-  await expect(page.locator("#info")).toContainText("2,039");
+  await expect(page.locator("#info")).toContainText("2,285");
   await page.locator("body").press("/");
   await expect(page.locator("#q")).toBeFocused();
   const lovely = page.getByRole("button", { name: /^lovely;/ });

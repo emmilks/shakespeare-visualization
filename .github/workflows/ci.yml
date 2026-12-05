@@ -19,11 +19,13 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # The tests (trie snapshots, smoke-test numbers) are pinned to the 1994 edition from MIT.
-  # `ingest` would try gutenberg.org first and get the modern edition, so CI downloads this
-  # exact file and checks its hash. Update both together when switching editions.
-  CORPUS_URL: https://ocw.mit.edu/ans7870/6/6.006/s08/lecturenotes/files/t8.shakespeare.txt
-  CORPUS_SHA256: c5601d266987ac885ca96522b1b4e439feb7eca39f0fe1111f7342b63b6468f3
+  # The tests (trie snapshots, smoke-test numbers) are pinned to one copy of the modern
+  # Gutenberg edition. Gutenberg revises the file now and then, and `ingest` falls back to the
+  # 1994 edition from MIT when gutenberg.org is down, so CI downloads this exact file and
+  # checks its hash. Update both together, with the snapshots and the smoke test's numbers,
+  # when moving to a new revision.
+  CORPUS_URL: https://www.gutenberg.org/cache/epub/100/pg100.txt
+  CORPUS_SHA256: eb61e33cab23dbe712ad57091ded6c7292ba91ac3bb2764f51a3223ec0068fe5
 
 jobs:
   lint:
@@ -116,7 +118,7 @@ jobs:
           path: data/raw/pg100.txt
           key: corpus-${{ env.CORPUS_SHA256 }}
 
-      - name: Download the 1994 edition
+      - name: Download the source text
         if: steps.corpus-cache.outputs.cache-hit != 'true'
         working-directory: .
         run: |

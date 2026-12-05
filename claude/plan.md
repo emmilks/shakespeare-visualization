@@ -10,14 +10,15 @@ client) and folding the tiny helpers of the first round back into normal-sized f
 became below 6, by refactoring alone. On 2026-12-03 the code was
 brought in line with the rules in `CLAUDE.md`: no non-null assertions or casts in the web code, Zod schemas (`zod/mini`)
 checking everything that crosses the worker boundary, no discarded `Result`s, a typed `FormatError` for `corpus.bin`,
-and checked conversions instead of truncating `as` casts. What remains is in "Later": switching to the modern edition
-before publishing, a deploy job (and maybe a bundle-size check) when going public, optional speaker-name mapping and
-gzipped `corpus.bin`, and the "maybe never" idea of generalizing to other texts.
+and checked conversions instead of truncating `as` casts. On 2026-12-04 the app moved to the current modern Gutenberg
+edition (all 44 works), with segmentation fixes for its layout. What remains is in "Later": a deploy job (and maybe a
+bundle-size check) when going public, optional speaker-name mapping and gzipped `corpus.bin`, and the "maybe never"
+idea of generalizing to other texts.
 
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 112 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
+repo root. Current test counts: 117 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -27,7 +28,8 @@ included) and by hand (`workflow_dispatch`). Jobs run in parallel:
 
 - **lint** (Ubuntu): clippy (native and wasm32), then `npm run build:wasm` (type-aware ESLint needs the generated
   bindings), then `npm run lint` (ESLint, html-validate, Biome, markdownlint, actionlint). No corpus needed.
-- **test** (Ubuntu and Windows): downloads the 1994 MIT text, checks its SHA-256 (cached by hash), builds `corpus.bin`
+- **test** (Ubuntu and Windows): downloads the pinned modern Gutenberg text, checks its SHA-256 (cached by hash), builds
+  `corpus.bin`
   with `ingest -- --input data/raw/pg100.txt --no-dump`, then runs `test:rust` (cargo + wasm-pack), `build:wasm`,
   Vitest, the CRAP analysis (Ubuntu only; cargo-llvm-cov and crap4rs 0.6.2 via `taiki-e/install-action`; it needs
   `corpus.bin` because the real-corpus tests count toward Rust coverage), `npm run build` and Playwright (Chrome on
@@ -48,9 +50,10 @@ the same change.
 
 Notes:
 
-- The tests are pinned to the 1994 edition. `ingest` would try gutenberg.org first and get the modern edition, so CI
-  downloads `CORPUS_URL` and checks `CORPUS_SHA256` (both in `ci.yml`'s `env`). When switching editions, update
-  both together with the snapshots and the smoke test's numbers.
+- The tests are pinned to one copy of the modern edition (downloaded 2026-12-04). Gutenberg revises the file now and
+  then, and `ingest` falls back to the 1994 edition when gutenberg.org is down, so CI downloads `CORPUS_URL` and checks
+  `CORPUS_SHA256` (both in `ci.yml`'s `env`). When moving to a new revision or edition, update both together with the
+  snapshots and the smoke test's numbers.
 - Runs are cancelled when a newer commit is pushed to the same branch or PR; the workflows only have read access.
 - **Branch protection** (the user will set it up with the GitHub repo): require the `lint` and both `test` checks on
   `main`; not the audit jobs.
@@ -109,7 +112,17 @@ Things to know:
   helpers and walk-state structs, a handler table in the worker) brought every function below 6, with byte-identical
   ingest outputs. Worst scores now 5.2 (Rust) and 5.0 (TypeScript); the scripts pass `--threshold 5.99`. 112 Rust
   (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright tests.
-- Next: see "Later" (modern edition before publishing, deploy job when going public).
+- Modern edition (2026-12-04): gutenberg.org was back, so the app now uses the current eBook #100 (44 works, 0
+  warnings, ~885k counted words; `corpus.bin` 9.0 MB, 3.9 MB gzipped). Its layout needed segmentation fixes, all
+  without changing the 1994 output: brackets whose `]` closes later in the paragraph (Merry Wives 5.5), a stray `[`
+  before speech (Love's Labour's Lost 4.3), Richard II's longer title ("THE LIFE AND DEATH OF …"; its title page had
+  gone to Pericles), numbered speakers (`1 KEEPER.`), opening directions at the margin (`Sound trumpets. Enter …`)
+  and directions set in by one space that don't start with a direction word (Pericles' dumb shows). Unattributed
+  text is left only where the source has no speaker: Gower's choruses in Pericles (48 lines), songs in The Two Noble
+  Kinsmen (25), `CLEOMENES` without a period in The Winter's Tale (11), and a few scene tableaux without "Enter".
+  Snapshots, smoke-test numbers and the CI pin moved to this text. 117 Rust (incl. 27 for `ingest`), 6 WASM, 78
+  Vitest, 2 Playwright tests.
+- Next: see "Later" (deploy job when going public).
 
 ## Decisions so far
 
@@ -126,8 +139,8 @@ Things to know:
 | Frontend | Vanilla TypeScript + Vite + D3 (+ Observable Plot) |
 | Dashboard (Phase 8) | Answers "how common, what does it travel with, show me the lines, where is it used". Visible: summary line, "Often near" chips, sample lines, top-10 works. Everything else in one closed "More statistics" area. The CLI keeps reporting every statistic |
 | Trie layout | Horizontal (default) and radial, with a toggle |
-| Source text | gutenberg.org first, the MIT OpenCourseWare copy (1994 edition) as fallback; currently the **MIT copy** |
-| Editions | Both supported. The 1994 edition has 38 works (no Pericles, Two Noble Kinsmen, Venus and Adonis, Lucrece, Passionate Pilgrim, Phoenix and the Turtle) and allows personal, non-commercial use only → **switch to the modern edition before publishing** (`cargo run -p ingest -- --refresh`) |
+| Source text | gutenberg.org first, the MIT OpenCourseWare copy (1994 edition) as fallback; currently **gutenberg.org** (the modern edition, pinned by hash in CI) |
+| Editions | Both supported. The 1994 edition has 38 works (no Pericles, Two Noble Kinsmen, Venus and Adonis, Lucrece, Passionate Pilgrim, Phoenix and the Turtle) and allows personal, non-commercial use only, so the app uses the **modern edition** (since 2026-12-04) |
 | Speaker names | Kept as the edition writes them (the 1994 edition abbreviates some: `Ham`, `Rom`, `Jul`); mapping them to full names is an optional follow-up |
 | Serialization | **serde**: `corpus.bin` is encoded with **postcard** (compact varints, strings borrowed on load) and the answers with **serde_json** (`json::num` rounds floats to 6 significant digits). Replaced the hand-rolled format and JSON writer (2026-12-03): less code to maintain for +35 KB of WASM (+5 KB gzipped) |
 | WASM boundary | Query functions return **JSON strings** (parsed with `JSON.parse`), not serde-wasm-bindgen objects |
@@ -153,7 +166,8 @@ Things to know:
 ```text
 crates/corpus/src   segment.rs tokenize.rs works.rs normalize.rs corpus.rs
                     binfmt.rs index.rs trie.rs stats.rs json.rs view.rs
-crates/corpus/tests segment_fixture.rs (modern) segment_1994.rs index_stats.rs + fixtures
+crates/corpus/tests segment_fixture.rs (modern) segment_modern.rs segment_1994.rs segment_fallbacks.rs
+                    index_stats.rs real_corpus.rs + fixtures, snapshots
 crates/ingest/src   main.rs download.rs report.rs stats_cmd.rs   (examples/hyphens.rs)
 crates/wasm/src     lib.rs (Explorer: JSON-string exports)
 web/src             main.ts state.ts format.ts summary-line.ts trie-chart.ts dashboard.ts more-stats.ts widgets.ts
@@ -191,8 +205,8 @@ claude/plan.md      this file
   - chunks: work, act, scene, speaker, kind, line delta, start, length, token count
   - the vocabulary and the tokens
 
-  Loading re-tokenizes every chunk to check that the file matches the tokenizer. The file is 8.6 MB for the 1994 text,
-  about 5 MB of which is the source lines.
+  Loading re-tokenizes every chunk to check that the file matches the tokenizer. The file is 9.0 MB for the modern text
+  (8.6 MB for the 1994 text), about 5 MB of which is the source lines.
 - **`Index`**, rebuilt on load:
   - counts and totals for each mode, and competition ranks
   - sorted counts, for the Zipf curve
@@ -217,8 +231,8 @@ claude/plan.md      this file
 - **`stats::corpus_summary`**: edition, totals, vocabulary sizes, works (genre, year, kind, tokens per mode), and Zipf
   curve samples.
 - Spot checks:
-  - love: 2,039 occurrences, rank 65; highest rates in Two Gentlemen and the Sonnets; top collocates hate, dear, dearly,
-    true
+  - love: 2,285 occurrences, rank 63; highest rates in The Phoenix and the Turtle, The Passionate Pilgrim, Two
+    Gentlemen and the Sonnets; top collocates dear, hate, ding, true (1994 edition: 2,039, rank 65)
   - death: rises toward the ends of plays
   - ghost: peaks in Hamlet
   - witch: peaks in Merry Wives
@@ -291,16 +305,16 @@ lines and the trie do the talking.
 
 ### What the reader sees (top to bottom, right of the trie)
 
-1. **Summary line** — one sentence, no tiles: `love · 2,039 occurrences · rank 65 (top 0.23%) · in 38 of 38 works`, plus
-   "only in *Hamlet*" or "occurs once" when true. For a prefix: `lov… · 54 words · 2,612 occurrences · most often love,
-   loves, lov'd`. This is the existing info line above the trie, extended; the dashboard does not repeat it.
+1. **Summary line** — one sentence, no tiles: `love · 2,285 occurrences · rank 63 (top 0.22%) · in 44 of 44 works`, plus
+   "only in *Hamlet*" or "occurs once" when true. For a prefix: `lov… · 56 words · 3,248 occurrences · most often love,
+   loves, loving`. This is the existing info line above the trie, extended; the dashboard does not repeat it.
 2. **Often near** — one row of 6–8 collocate chips (function words excluded), each a button that searches the word:
-   `Often near: hate · dear · dearly · true · …`. Hidden when there are none.
+   `Often near: dear · hate · ding · true · …`. Hidden when there are none.
 3. **Sample lines** — 5 lines from *different* works, spread across the corpus, match highlighted, each with `Work
-   act.scene · SPEAKER`. Below: **Show all 2,039 lines**, which expands the full paged concordance (20 per page) in
+   act.scene · SPEAKER`. Below: **Show all 2,285 lines**, which expands the full paged concordance (20 per page) in
    place.
 4. **Where it's used** — the 10 works with the highest rate per 10,000 words, as an HTML bar list: work name, bar
-   colored by genre, count. A one-line genre legend above it. **Show all 38 works** expands the list. The separate genre
+   colored by genre, count. A one-line genre legend above it. **Show all 44 works** expands the list. The separate genre
    chart and the by-work Plot chart go away.
 5. **More statistics** — one `<details>`, closed by default, holding:
    - Speakers: top 10 by count (the by-rate list is dropped).
@@ -315,7 +329,7 @@ function-word toggle, the "words starting with" list (the trie shows it), and th
 
 ### Empty or not-found searches
 
-No overview panels: one line of corpus totals (`813,923 words · 28,107 distinct · 38 works`) and the did-you-mean links
+No overview panels: one line of corpus totals (`884,846 words · 29,232 distinct · 44 works`) and the did-you-mean links
 that already exist in the info line.
 
 ### Implementation notes
@@ -372,7 +386,6 @@ that already exist in the info line.
 
 ## Later
 
-- Switch to the modern Gutenberg edition before deploying (the 1994 text is for personal, non-commercial use).
 - When going public: a deploy job that builds the static site from `main` and publishes it (e.g. GitHub Pages).
 - When going public, maybe: a bundle-size check in CI that fails when the page's JS or the `.wasm` grows past a set
   limit (gzipped). When it fails, either find what grew (often a new import pulling in a large library: import less

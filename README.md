@@ -45,8 +45,10 @@ If every download fails, save the text by hand as `data/raw/pg100.txt`.
 | Layout | speaker on its own line, `[_Exit._]` | indented `NAME. speech` inline, right-aligned `Exit`, abbreviations like `Ham.` |
 | Terms | public domain | the repeated notice allows personal, non-commercial use only |
 
-The 1994 edition is fine for local use. Before publishing the app, switch to the modern edition
-(`cargo run -p ingest -- --refresh` once gutenberg.org is reachable).
+The app uses the modern edition; the tests and CI are pinned to one copy of it by its SHA-256 (see `CORPUS_URL` in
+`.github/workflows/ci.yml`). If `ingest` fell back to the 1994 edition, run `cargo run -p ingest -- --refresh` once
+gutenberg.org is reachable. The 1994 edition is still segmented correctly, but the snapshot and smoke tests expect
+the modern one.
 
 Then read `data/debug/summary.txt`:
 
@@ -148,9 +150,10 @@ cargo install cargo-llvm-cov crap4rs --locked
 Every code change runs `npm run check` (from `web/`) and is committed only when it passes; see "Change process" in
 `claude/plan.md`. GitHub Actions (`.github/workflows/ci.yml`) runs the same linters and tests on pull requests to
 `main` and on pushes to `main`, with the tests on Ubuntu and Windows (the CRAP analysis on Ubuntu); it downloads the
-1994 edition and checks its hash, because the tests are pinned to it. `audit.yml` reports npm and Cargo security
-advisories without blocking, and Dependabot proposes dependency updates weekly. The Rust version is pinned in
-`rust-toolchain.toml`. Linting the workflows locally needs actionlint (`winget install rhysd.actionlint`).
+pinned copy of the modern edition and checks its hash, because the tests depend on its exact text. `audit.yml`
+reports npm and Cargo security advisories without blocking, and Dependabot proposes dependency updates weekly. The Rust
+version is pinned in `rust-toolchain.toml`. Linting the workflows locally needs actionlint (`winget install
+rhysd.actionlint`).
 
 The real-corpus tests read `web/public/corpus.bin` (run `npm run build:data` first). After an intended change to
 the trie view or the edition, accept new snapshots with `UPDATE_EXPECT=1 cargo test -p corpus --test real_corpus`.
