@@ -181,6 +181,27 @@ fn a_single_heading_makes_no_sections() {
 }
 
 #[test]
+fn a_text_without_headings_is_split_into_equal_parts_at_paragraphs() {
+    let text: String = (0..300).map(|i| format!("Paragraph {i} of plain prose.\n\n")).collect();
+    let s = seg(&text);
+    assert_eq!(s.warnings, ["No section headings found; the text is split into 6 equal parts."]);
+    let text_chunks = of_kind(&s, Kind::Text);
+    assert_eq!(text_chunks.len(), 300);
+    assert_eq!((text_chunks[0].0, text_chunks[299].0), (1, 6));
+    assert_eq!(text_chunks.iter().filter(|&&(n, _)| n == 3).count(), 50);
+    assert_eq!(seg("").warnings, ["The text is empty."]);
+}
+
+#[test]
+fn more_than_255_sections_are_counted_in_the_last_one() {
+    let text: String = (1..=300).map(|i| format!("Chapter {i}\n\nWords of chapter {i}.\n\n")).collect();
+    let s = seg(&text);
+    assert_eq!(s.warnings, ["300 sections; those after section 255 are counted in it."]);
+    let last = of_kind(&s, Kind::Text).last().copied();
+    assert_eq!(last, Some((255, "Words of chapter 300.")));
+}
+
+#[test]
 fn a_generic_corpus_survives_corpus_bin() {
     let corpus = Corpus::build_with(
         Profile::Generic,

@@ -18,7 +18,7 @@ idea of generalizing to other texts.
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 119 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
+repo root. Current test counts: 130 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -124,8 +124,10 @@ Things to know:
   Vitest, 2 Playwright tests.
 - Any text (started 2026-12-04): the explorer is being generalized so a user can upload a text of their own; see
   "Generalizing to any text" below. Step 1 done: a `Profile` (only `Shakespeare` so far) segments the text and is
-  recorded in `corpus.bin` (format version 3); outputs otherwise unchanged. 119 Rust (incl. 27 for `ingest`), 6 WASM,
-  78 Vitest, 2 Playwright tests.
+  recorded in `corpus.bin` (format version 3); outputs otherwise unchanged. Step 2 done: the generic profile
+  (`generic.rs`); on the real texts it finds the Iliad's and the Odyssey's 24 books and Frankenstein's 4 letters and
+  24 chapters with no warnings (153,235 / 117,692 / 75,012 counted words; the Odyssey's prefaces and footnotes are
+  not counted). 130 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright tests.
 - Next: the remaining steps of "Generalizing to any text"; then see "Later" (deploy job when going public).
 
 ## Generalizing to any text
@@ -141,7 +143,10 @@ Steps, one commit each:
 
 1. `Profile` in front of the segmentation, recorded in `corpus.bin` (done).
 2. A generic profile: Gutenberg START/END markers; sections from headings ("BOOK I", "CHAPTER 1", "Letter 1", Roman
-   numerals), else equal parts; everything else counted as text.
+   numerals), else equal parts; everything else counted as text (done). The whole text is one work of the new kind
+   `book`; sections are numbered in reading order in `Chunk::scene` (at most 255; later ones are counted in the
+   last), and each section's heading chunk names it. Front matter (before the first section) and back matter
+   (`FOOTNOTES`, `NOTES`, `INDEX`… after the last) are not counted, nor are `[Illustration]` lines.
 3. Input checks and limits with typed errors: valid UTF-8, no NUL or other control bytes, at most 15 MB, lines of at
    most 100k characters, caps on tokens and distinct words; BOMs, zero-width characters and bidi overrides removed.
    Hostile-input tests (renamed binaries, zip, PDF, script tags, huge lines, deep combining marks) and a fuzz-style

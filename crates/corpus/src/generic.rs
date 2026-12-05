@@ -10,7 +10,8 @@
 //! - Before the first section is front matter (title page, contents, prefaces); from a
 //!   set-off `FOOTNOTES`, `NOTES`, `INDEX`… after the last section on is back matter.
 //!   Neither is counted, nor are headings and `[Illustration]` lines.
-//! - Without headings, the text is one section.
+//! - Without headings, the text is split into up to [`MAX_PARTS`] equal parts at
+//!   paragraph breaks.
 //!
 //! Sections are numbered in reading order in `Chunk::scene` (Frankenstein's letters
 //! 1–4 and chapters 1–24 are sections 1–28); each section's heading chunk names it.
@@ -51,6 +52,10 @@ const NUMBER_WORDS: &[&str] = &[
 /// Headings after the last section that start notes or an index rather than the work.
 const BACK_MATTER: &[&str] = &["footnotes", "endnotes", "notes", "index", "glossary", "appendix"];
 
+/// Most parts a text without headings is split into, and the fewest non-blank lines per part.
+const MAX_PARTS: usize = 10;
+const LINES_PER_PART: usize = 50;
+
 /// Longest line read as a heading, in characters.
 const MAX_HEADING_CHARS: usize = 80;
 
@@ -63,7 +68,10 @@ pub fn segment_generic(raw: &str) -> Segmented {
     let mut warnings = Vec::new();
     let headings = section_headings(&lines);
     let back = headings.last().map_or(lines.len(), |&last| back_matter(&lines, last));
-    let starts = if headings.is_empty() { whole_text(&lines, &mut warnings) } else { headings.clone() };
+    let starts = if headings.is_empty() { equal_parts(&lines, &mut warnings) } else { headings.clone() };
+    if starts.len() > usize::from(u8::MAX) {
+        warnings.push(format!("{} sections; those after section 255 are counted in it.", starts.len()));
+    }
     let body = headings.first().copied().unwrap_or(0);
     let layout = Sections { starts, headings, body, back };
     let chunks = layout.chunks(&lines);
@@ -211,12 +219,19 @@ fn back_matter(lines: &[String], last: usize) -> usize {
     (last + 1..lines.len()).find(|&i| is_back(i)).unwrap_or(lines.len())
 }
 
-/// A text without headings is one section.
-fn whole_text(lines: &[String], warnings: &mut Vec<String>) -> Vec<usize> {
-    let empty = (0..lines.len()).all(|i| blank(lines, i));
-    let warning = if empty { "The text is empty." } else { "No section headings found; the text is one section." };
-    warnings.push(warning.to_string());
-    vec![0]
+/// Starts of up to [`MAX_PARTS`] parts of about equal length, each at a paragraph start.
+fn equal_parts(lines: &[String], warnings: &mut Vec<String>) -> Vec<usize> {
+    let text_lines = (0..lines.len()).filter(|&i| !blank(lines, i)).count();
+    let parts = (text_lines / LINES_PER_PART).clamp(1, MAX_PARTS);
+    warnings.push(match (text_lines, parts) {
+        (0, _) => "The text is empty.".to_string(),
+        (_, 1) => "No section headings found; the text is one section.".to_string(),
+        _ => format!("No section headings found; the text is split into {parts} equal parts."),
+    });
+    let paragraph_from = |at: usize| (at..lines.len()).find(|&i| blank(lines, i.wrapping_sub(1)) && !blank(lines, i));
+    let mut starts: Vec<usize> = (0..parts).filter_map(|p| paragraph_from(p * lines.len() / parts)).collect();
+    starts.dedup();
+    starts
 }
 
 /// The `Title:` of a Gutenberg header (with its continuation lines), else the first line of the text.
