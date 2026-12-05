@@ -130,6 +130,8 @@ await api.stats("love")        // same numbers as `ingest -- stats love`
 await api.kwic("love", false, 0, 10)
 await api.complete("self-")
 await api.trieView("love")     // the focused trie subtree for the visualization
+await api.loadText(new TextEncoder().encode(text))  // explore any text instead (checked and cleaned in Rust)
+await api.useShakespeare()     // back to the complete works
 ```
 
 ## Tests

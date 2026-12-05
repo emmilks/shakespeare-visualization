@@ -18,7 +18,7 @@ idea of generalizing to other texts.
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 170 Rust (incl. 31 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
+repo root. Current test counts: 172 Rust (incl. 31 for `ingest`), 9 WASM, 82 Vitest, 2 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -130,8 +130,9 @@ Things to know:
   not counted). Then, at the user's request: no limit on the number of sections (`u32`, format version 4), and
   Shakespeare is recognized in any form (`Profile::segment_any`, below). Step 3 done: `corpus::input` checks and
   cleans an upload and refuses it with a typed, readable `InputError` (limits below). Step 4 done: `ingest --text`
-  and the pinned test texts, with real-text tests, locally and in CI. 170 Rust (incl. 31 for `ingest`), 6 WASM, 78
-  Vitest, 2 Playwright tests.
+  and the pinned test texts, with real-text tests, locally and in CI. Step 5 done: `Explorer::from_text` and the
+  worker's `load_text` / `use_shakespeare` requests (`api.loadText`, `api.useShakespeare`). 172 Rust (incl. 31 for
+  `ingest`), 9 WASM, 82 Vitest, 2 Playwright tests.
 - Next: the remaining steps of "Generalizing to any text"; then see "Later" (deploy job when going public).
 
 ## Generalizing to any text
@@ -181,6 +182,11 @@ Steps, one commit each:
    for Homer and Frankenstein; Hamlet alone matches the complete works' Hamlet piece for piece (but for its byline);
    154 sonnets. CI caches the files keyed on the pins and checks them.
 5. WASM `Explorer::from_text` (through `Corpus::build_any`) with the limits; the worker checks its messages with Zod.
+   Done: `from_text` runs `build_checked`; a refusal is a `JsError` with the `InputError` text. The summary JSON
+   names the `profile` and carries the `warnings`. The worker keeps Shakespeare's explorer and a current one:
+   `load_text` (Zod: one `Uint8Array` of at most 15 MB) makes an upload current and frees the one it replaces, a
+   refused text leaves the current corpus as it was, and `use_shakespeare` goes back. `api.loadText` transfers the
+   buffer instead of copying it. Checked from the browser console as well.
 6. The upload button: `.txt` only, `File.size` checked first, the first bytes sniffed, fatal `TextDecoder`; errors
    shown as text; "Back to Shakespeare". Vitest and Playwright tests with a good and a malicious file.
 7. Dashboard panels per profile: "By section" and "Position in the text" instead of speakers, position in the play
