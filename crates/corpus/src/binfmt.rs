@@ -7,7 +7,7 @@
 //! ```text
 //! edition, line_offset
 //! line count, then the lines joined with '\n' as one string
-//! works      (title, short, genre, year, kind, first_line, body_line, end_line)
+//! works      (title, short, genre, year, kind, author, first_line, body_line, end_line)
 //! speakers   (work, name)
 //! chunks     (work, act, scene, speaker, kind, line delta from the previous
 //!             chunk, start, byte length, token count)
@@ -30,7 +30,7 @@ use crate::tokenize::tokenize_spans;
 use crate::works::{Genre, WorkKind};
 
 const MAGIC: &[u8] = b"SHAKESPEARE-CORPUS";
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 
 /// Why `corpus.bin` couldn't be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -93,6 +93,7 @@ struct StoredWork<'a> {
     genre: Genre,
     year: Option<u16>,
     kind: WorkKind,
+    author: Option<&'a str>,
     first_line: u32,
     body_line: u32,
     end_line: u32,
@@ -247,7 +248,8 @@ impl<'a> From<&'a Work> for StoredWork<'a> {
     fn from(w: &'a Work) -> Self {
         let (genre, year, kind) = (w.genre, w.year, w.kind);
         let (first_line, body_line, end_line) = (w.first_line, w.body_line, w.end_line);
-        StoredWork { title: &w.title, short: &w.short, genre, year, kind, first_line, body_line, end_line }
+        let author = w.author.as_deref();
+        StoredWork { title: &w.title, short: &w.short, genre, year, kind, author, first_line, body_line, end_line }
     }
 }
 
@@ -256,7 +258,8 @@ impl StoredWork<'_> {
         let (title, short) = (self.title.to_string(), self.short.to_string());
         let (genre, year, kind) = (self.genre, self.year, self.kind);
         let (first_line, body_line, end_line) = (self.first_line, self.body_line, self.end_line);
-        Work { id: to_u16(id), title, short, genre, year, kind, first_line, body_line, end_line }
+        let author = self.author.map(str::to_string);
+        Work { id: to_u16(id), title, short, genre, year, kind, author, first_line, body_line, end_line }
     }
 }
 
@@ -292,7 +295,7 @@ mod tests {
 
     /// A file that starts with the magic string and the current version, then `rest`.
     fn file(rest: &[u8]) -> Vec<u8> {
-        [MAGIC, &[4], rest].concat()
+        [MAGIC, &[5], rest].concat()
     }
 
     fn error(bytes: &[u8]) -> FormatError {
@@ -333,7 +336,7 @@ mod tests {
     #[test]
     fn damaged_files_name_what_is_wrong() {
         assert_eq!(error(b"not a corpus"), FormatError::NotCorpusBin);
-        assert_eq!(error(&[MAGIC, &[3]].concat()), FormatError::Version(3));
+        assert_eq!(error(&[MAGIC, &[4]].concat()), FormatError::Version(4));
         assert_eq!(error(&file(&[])), FormatError::Decode(postcard::Error::DeserializeUnexpectedEnd));
         // An edition past the last variant.
         assert!(matches!(error(&file(&[9])), FormatError::Decode(_)));
@@ -380,8 +383,8 @@ mod tests {
     fn messages_read_as_before() {
         assert_eq!(FormatError::NotCorpusBin.to_string(), "not a corpus.bin file (bad magic)");
         assert_eq!(
-            FormatError::Version(3).to_string(),
-            "corpus.bin version 3, expected 4; rerun `cargo run -p ingest`"
+            FormatError::Version(4).to_string(),
+            "corpus.bin version 4, expected 5; rerun `cargo run -p ingest`"
         );
         assert!(FormatError::Decode(postcard::Error::DeserializeUnexpectedEnd).to_string().starts_with("corpus.bin: "));
         assert_eq!(

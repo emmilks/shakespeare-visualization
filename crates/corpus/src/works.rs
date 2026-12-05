@@ -71,6 +71,9 @@ const fn m(
     WorkMeta { keys, short, genre, year, kind }
 }
 
+/// The author of every work the Shakespeare profile reads.
+pub const SHAKESPEARE: &str = "William Shakespeare";
+
 pub const WORKS: &[WorkMeta] = &[
     // Poetry
     m(&[&["SONNETS"]], "Sonnets", Poetry, 1609, Sonnets),

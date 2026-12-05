@@ -80,6 +80,7 @@ pub fn segment_generic(raw: &str) -> Segmented {
         genre: Genre::Unknown,
         year: None,
         kind: WorkKind::Book,
+        author: header_field(raw, "Author:"),
         first_line: 0,
         body_line: to_u32(body),
         end_line: to_u32(lines.len()),
@@ -236,16 +237,23 @@ fn equal_parts(lines: &[String], warnings: &mut Vec<String>) -> Vec<usize> {
 
 /// The `Title:` of a Gutenberg header (with its continuation lines), else the first line of the text.
 fn book_title(raw: &str, lines: &[String]) -> String {
-    let header = raw.find("*** START OF").map_or("", |i| &raw[..i]);
-    let mut header_lines = header.lines().skip_while(|l| !l.starts_with("Title:"));
-    let from_header = header_lines.next().map(|first| {
-        let more = header_lines.take_while(|l| l.starts_with(' ') && !l.trim().is_empty());
-        let words: Vec<&str> = std::iter::once(&first["Title:".len()..]).chain(more).map(str::trim).collect();
-        words.join(" ")
-    });
     let first_line = || lines.iter().map(|l| l.trim()).find(|t| !t.is_empty()).map(str::to_string);
-    let title = from_header.filter(|t| !t.is_empty()).or_else(first_line).unwrap_or_else(|| "Untitled text".into());
-    title.chars().take(MAX_HEADING_CHARS).collect()
+    header_field(raw, "Title:").or_else(first_line).map_or_else(|| "Untitled text".into(), |t| short_text(&t))
+}
+
+/// A field of the Gutenberg header before `*** START OF` (`Author: Homer`), with its indented continuation lines;
+/// `None` when it is missing or empty. At most [`MAX_HEADING_CHARS`] characters.
+fn header_field(raw: &str, name: &str) -> Option<String> {
+    let header = raw.find("*** START OF").map_or("", |i| &raw[..i]);
+    let mut header_lines = header.lines().skip_while(|l| !l.starts_with(name));
+    let first = header_lines.next()?;
+    let more = header_lines.take_while(|l| l.starts_with(' ') && !l.trim().is_empty());
+    let words: Vec<&str> = std::iter::once(&first[name.len()..]).chain(more).map(str::trim).collect();
+    Some(short_text(&words.join(" "))).filter(|t| !t.is_empty())
+}
+
+fn short_text(text: &str) -> String {
+    text.chars().take(MAX_HEADING_CHARS).collect()
 }
 
 /// The title up to a `;` or `:` ("Frankenstein; or, The modern Prometheus" → "Frankenstein").

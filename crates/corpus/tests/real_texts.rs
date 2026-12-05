@@ -91,6 +91,21 @@ fn frankenstein_has_4_letters_and_24_chapters() {
     assert_eq!(s.position_histogram.iter().sum::<u64>(), 31);
 }
 
+#[test]
+fn every_pinned_text_names_its_author() {
+    let author = |ebook| build(ebook).map(|c| c.seg.works.iter().map(|w| w.author.clone()).collect::<Vec<_>>());
+    for (ebook, name) in [(2199, "Homer"), (1727, "Homer"), (84, "Mary Wollstonecraft Shelley")] {
+        if let Some(authors) = author(ebook) {
+            assert_eq!(authors, vec![Some(name.to_string())], "pg{ebook}");
+        }
+    }
+    for ebook in [1524, 1041] {
+        if let Some(authors) = author(ebook) {
+            assert!(authors.iter().all(|a| a.as_deref() == Some("William Shakespeare")), "pg{ebook}: {authors:?}");
+        }
+    }
+}
+
 /// A work's pieces as (kind, act, scene, speaker, text), comparable across files: not its front matter, nor
 /// a byline (the single play's file has "by William Shakespeare" under its title; neither is counted).
 fn pieces(seg: &Segmented, work: u16) -> Vec<(Kind, u8, u32, Option<&str>, &str)> {

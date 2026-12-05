@@ -96,6 +96,61 @@ fn the_title_comes_from_the_header_or_the_first_line() {
     assert_eq!(seg(&long).works[0].title.chars().count(), 80);
 }
 
+#[test]
+fn the_author_comes_from_the_header_when_there_is_one() {
+    let author = |text: &str| seg(text).works[0].author.clone();
+    let header = "Title: The Iliad
+Author: Homer
+Translator: Samuel Butler
+
+*** START OF X ***
+Text.
+";
+    assert_eq!(author(header).as_deref(), Some("Homer"));
+    let two = "Author: Jane Doe and
+        John Roe
+
+*** START OF X ***
+Text.
+";
+    assert_eq!(author(two).as_deref(), Some("Jane Doe and John Roe"));
+    // Not known: no header, an empty field, or "Author:" in the text itself.
+    assert_eq!(
+        author(
+            "by Mary Shelley
+
+Text.
+"
+        ),
+        None
+    );
+    assert_eq!(
+        author(
+            "Author:
+
+*** START OF X ***
+Text.
+"
+        ),
+        None
+    );
+    assert_eq!(
+        author(
+            "*** START OF X ***
+Author: Not the header
+"
+        ),
+        None
+    );
+    let long = format!(
+        "Author: {}
+*** START OF X ***
+",
+        "name ".repeat(40)
+    );
+    assert_eq!(author(&long).map(|a| a.chars().count()), Some(80));
+}
+
 /// Frankenstein's layout: letters, then chapters, numbered on; the contents entries are set off
 /// by blank lines here, so only the repeat of the first heading tells them from the text.
 const LETTERS: &str = "\

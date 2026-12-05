@@ -684,6 +684,8 @@ struct WorkInfo<'a> {
     genre: &'static str,
     year: Option<u16>,
     kind: &'static str,
+    /// Who wrote it, when known.
+    author: Option<&'a str>,
     /// Counted tokens per mode.
     tokens: [u64; 2],
 }
@@ -715,6 +717,7 @@ pub fn corpus_summary(ix: &Index) -> String {
             genre: work.genre.as_str(),
             year: work.year,
             kind: work.kind.as_str(),
+            author: work.author.as_deref(),
             tokens: [ix.work_totals[0][w], ix.work_totals[1][w]],
         })
         .collect();
