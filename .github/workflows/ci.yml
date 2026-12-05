@@ -37,7 +37,7 @@ jobs:
         shell: bash
         working-directory: web
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # actionlint checks the workflow files (and, with the runner's shellcheck, their scripts);
       # it runs as part of `npm run lint` below. install-action no longer provides it, so it is
@@ -58,7 +58,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: npm
@@ -97,7 +97,7 @@ jobs:
         shell: bash
         working-directory: web
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Rust toolchain
         working-directory: .
@@ -109,7 +109,7 @@ jobs:
         with:
           tool: wasm-pack
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: npm
@@ -119,7 +119,7 @@ jobs:
 
       - name: Cache the source text
         id: corpus-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: data/raw/pg100.txt
           key: corpus-${{ env.CORPUS_SHA256 }}
@@ -144,7 +144,7 @@ jobs:
       # SHA-256 pins live in crates/ingest/src/texts.rs, which keys the cache; `ingest --text all`
       # downloads any that are missing and checks every file against its pin.
       - name: Cache the pinned test texts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             data/raw/pg2199.txt
@@ -190,7 +190,7 @@ jobs:
 
       - name: Upload the Playwright report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report-${{ matrix.os }}
           path: |
