@@ -155,6 +155,7 @@ describe("uploadLine", () => {
     top_words: [[], []],
     rare_words: [[], []],
     once: [0, 0],
+    freq_bins: [[], []],
     zipf: [[], []],
   });
 

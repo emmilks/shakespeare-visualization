@@ -40,6 +40,14 @@ export const TopWordSchema = z.object({
 });
 export type TopWord = z.infer<typeof TopWordSchema>;
 
+/** One bar of the word-frequency histogram: how many different words occur `lo` to `hi` times. */
+export const FreqBinSchema = z.object({
+  lo: z.number(),
+  hi: z.number(),
+  words: z.number(),
+});
+export type FreqBin = z.infer<typeof FreqBinSchema>;
+
 export const SummarySchema = z.object({
   profile: ProfileSchema,
   edition: z.string(),
@@ -54,6 +62,8 @@ export const SummarySchema = z.object({
   rare_words: perMode(z.array(TopWordSchema)),
   /** How many words, per mode and without function words, occur exactly once. */
   once: perMode(z.number()),
+  /** The word-frequency histogram per mode, in doubling bins (1, 2, 3–4, 5–8, …), without function words. */
+  freq_bins: perMode(z.array(FreqBinSchema)),
   /** [rank, count] samples of the rank–frequency curve, per mode. */
   zipf: perMode(z.array(z.tuple([z.number(), z.number()]))),
 });
