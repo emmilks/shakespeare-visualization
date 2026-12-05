@@ -3,7 +3,7 @@
 
 import * as Plot from "@observablehq/plot";
 import { fmt, fmt1, fmt2, plural } from "./format";
-import type { Genre, Stats, Summary, WorkCount } from "./types";
+import type { Genre, SpeakerCount, Stats, Summary, WorkCount } from "./types";
 import { barList, panel, table } from "./widgets";
 
 const style = { background: "transparent", fontSize: "11px", color: "var(--fg-2)" };
@@ -21,54 +21,64 @@ interface ZipfMark {
   word: string;
 }
 
-/** Fills `el` with the speakers list, the rate sentence and three charts. */
+/**
+ * Fills `el` with the rate sentence, the speakers list and three charts; for an uploaded text (one book, without
+ * speakers or years), the rate sentence and two charts.
+ */
 export function renderMore(el: HTMLElement, s: Stats, summary: Summary, stage: boolean): void {
-  const name = s.is_word ? `“${s.query}”` : `words starting with “${s.query}”`;
-  const rate = `${fmt1(s.per_million)} per million words · dispersion ${fmt2(s.dispersion_dp)} <span class="muted">(0 = spread evenly across the works, 1 = concentrated in a few)</span>`;
-  const speakers = barList(
-    s.top_speakers.map((d) => ({
-      label: d.name,
-      sub: d.work_short,
-      value: d.count,
-      display: fmt(d.count),
-      title: `${d.name} (${d.work_short}): ${plural(d.count, "time")} in ${fmt(d.speaker_words)} words spoken`,
-    })),
-    "No speakers.",
-  );
-  const n = s.position_histogram.length;
-  const positionRows = s.position_histogram.map((c, i) => [`${fmt((100 * i) / n)}–${fmt((100 * (i + 1)) / n)}%`, c]);
-
-  el.innerHTML = [
-    `<p class="rate">${rate}</p>`,
-    panel("speakers", "Who says it", "Characters who say it most often", speakers),
-    panel(
-      "position",
-      "Position in the play",
-      `Where ${name} falls between the first and last line of each play`,
-      `<div class="plot"></div><details class="table-view"><summary>Show as table</summary>${table(["Part of the play", "Occurrences"], positionRows)}</details>`,
-    ),
-    panel(
-      "time",
-      "Over time",
-      "Rate per 10,000 words in each work, by approximate year of composition",
-      `<div class="plot"></div>`,
-    ),
-    panel(
-      "zipf",
-      "Rank and frequency",
-      `Every word in the corpus by rank (log–log)${s.rank ? `; ${name} is number ${fmt(s.rank)}` : ""}`,
-      `<div class="plot"></div>`,
-    ),
-  ].join("");
-
+  const book = summary.profile === "generic";
+  el.innerHTML = [`<p class="rate">${rateLine(s, book)}</p>`, ...panels(s, book)].join("");
   const width = (id: string) => el.querySelector<HTMLElement>(`#p-${id} .body`)?.clientWidth || 420;
   const put = (id: string, chart: Element) => el.querySelector(`#p-${id} .plot`)?.replaceChildren(chart);
-  put("position", positionChart(s, width("position")));
-  put("time", timeChart(s, summary, width("time")));
+  put("position", positionChart(s, width("position"), book ? "text" : "play"));
+  if (!book) put("time", timeChart(s, summary, width("time")));
   put("zipf", zipfChart(s, summary, stage, width("zipf")));
 }
 
-function positionChart(s: Stats, width: number) {
+/** The panels, charts still empty: Shakespeare's speakers and years only for Shakespeare. */
+function panels(s: Stats, book: boolean): string[] {
+  const name = s.is_word ? `“${s.query}”` : `words starting with “${s.query}”`;
+  const rank = s.rank ? `; ${name} is number ${fmt(s.rank)}` : "";
+  const zipf = panel("zipf", "Rank and frequency", `Every word in the corpus by rank (log–log)${rank}`, PLOT);
+  if (book) return [positionPanel(s, name, book), zipf];
+  return [
+    panel("speakers", "Who says it", "Characters who say it most often", speakerList(s)),
+    positionPanel(s, name, book),
+    panel("time", "Over time", "Rate per 10,000 words in each work, by approximate year of composition", PLOT),
+    zipf,
+  ];
+}
+
+const PLOT = `<div class="plot"></div>`;
+
+/** The rate, and how evenly the occurrences spread across the works (a book: its sections). */
+function rateLine(s: Stats, book: boolean): string {
+  const parts = book ? "sections" : "works";
+  return `${fmt1(s.per_million)} per million words · dispersion ${fmt2(s.dispersion_dp)} <span class="muted">(0 = spread evenly across the ${parts}, 1 = concentrated in a few)</span>`;
+}
+
+function speakerList(s: Stats): string {
+  const bar = (d: SpeakerCount) => ({
+    label: d.name,
+    sub: d.work_short,
+    value: d.count,
+    display: fmt(d.count),
+    title: `${d.name} (${d.work_short}): ${plural(d.count, "time")} in ${fmt(d.speaker_words)} words spoken`,
+  });
+  return barList(s.top_speakers.map(bar), "No speakers.");
+}
+
+/** "Position in the play" (each play's first to last line), or in an uploaded text (its first to last counted line). */
+function positionPanel(s: Stats, name: string, book: boolean): string {
+  const unit = book ? "text" : "play";
+  const between = book ? "the first and last line of the text" : "the first and last line of each play";
+  const n = s.position_histogram.length;
+  const rows = s.position_histogram.map((c, i) => [`${fmt((100 * i) / n)}–${fmt((100 * (i + 1)) / n)}%`, c]);
+  const tableView = `<details class="table-view"><summary>Show as table</summary>${table([`Part of the ${unit}`, "Occurrences"], rows)}</details>`;
+  return panel("position", `Position in the ${unit}`, `Where ${name} falls between ${between}`, PLOT + tableView);
+}
+
+function positionChart(s: Stats, width: number, unit: string) {
   const n = s.position_histogram.length;
   const data = s.position_histogram.map((count, i) => ({ x1: (100 * i) / n, x2: (100 * (i + 1)) / n, count }));
   return Plot.plot({
@@ -76,7 +86,7 @@ function positionChart(s: Stats, width: number) {
     style,
     height: 170,
     marginLeft: 44,
-    x: { label: "position in play (%) →", domain: [0, 100], ticks: [0, 25, 50, 75, 100] },
+    x: { label: `position in ${unit} (%) →`, domain: [0, 100], ticks: [0, 25, 50, 75, 100] },
     y: { label: "occurrences", grid: true, nice: true },
     marks: [
       Plot.rectY(data, {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { renderMore } from "../src/more-stats";
-import { stats, summary } from "./fixtures";
+import { bookSummary, sections, stats, summary } from "./fixtures";
 
 describe("More statistics", () => {
   it("draws the speakers, the rate sentence and three charts", () => {
@@ -26,5 +26,21 @@ describe("More statistics", () => {
     expect(el.querySelector("#p-position .sub")!.textContent).toContain("words starting with “lov”");
     expect(el.querySelector("#p-zipf .sub")!.textContent).not.toContain("number");
     expect(el.querySelector("#p-speakers .empty")!.textContent).toBe("No speakers.");
+  });
+
+  it("shows an uploaded text's position and rank, without speakers or years", () => {
+    const el = document.createElement("div");
+    renderMore(el, stats({ by_section: sections(3), top_speakers: [] }), bookSummary(), false);
+    expect(el.querySelector(".rate")!.textContent).toContain("(0 = spread evenly across the sections,");
+    expect([...el.querySelectorAll("h2")].map((h) => h.textContent)).toEqual([
+      "Position in the text",
+      "Rank and frequency",
+    ]);
+    expect(el.querySelector("#p-position .sub")!.textContent).toBe(
+      "Where “love” falls between the first and last line of the text",
+    );
+    expect(el.querySelector("#p-position svg")!.textContent).toContain("position in text (%)");
+    expect(el.querySelector("#p-position thead")!.textContent).toBe("Part of the textOccurrences");
+    expect(el.querySelector("#p-zipf .plot svg")).not.toBeNull();
   });
 });
