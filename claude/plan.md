@@ -18,7 +18,7 @@ idea of generalizing to other texts.
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 172 Rust (incl. 31 for `ingest`), 9 WASM, 95 Vitest, 4 Playwright; update them
+repo root. Current test counts: 175 Rust (incl. 31 for `ingest`), 9 WASM, 98 Vitest, 4 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -132,8 +132,8 @@ Things to know:
   cleans an upload and refuses it with a typed, readable `InputError` (limits below). Step 4 done: `ingest --text`
   and the pinned test texts, with real-text tests, locally and in CI. Step 5 done: `Explorer::from_text` and the
   worker's `load_text` / `use_shakespeare` requests (`api.loadText`, `api.useShakespeare`). Step 6 done: "Open a
-  text…" and "Back to Shakespeare" on the page. 172 Rust (incl. 31 for `ingest`), 9 WASM, 95 Vitest, 4 Playwright
-  tests.
+  text…" and "Back to Shakespeare" on the page. Step 7 done: an uploaded text's dashboard counts by section and
+  by position in the text. 175 Rust (incl. 31 for `ingest`), 9 WASM, 98 Vitest, 4 Playwright tests.
 - Next: the remaining steps of "Generalizing to any text"; then see "Later" (deploy job when going public).
 
 ## Generalizing to any text
@@ -200,7 +200,13 @@ Steps, one commit each:
    title and body hold `<img onerror>` and `<script>` shows them as text, with no element, dialog or error. Until
    step 7 the dashboard still offers the play panels (speakers, position in the play) for any text.
 7. Dashboard panels per profile: "By section" and "Position in the text" instead of speakers, position in the play
-   and genres.
+   and genres. Done: `corpus::sections` names each section of a generic text (its heading, or "Part N") and counts
+   its tokens; `Stats::by_section` gives the word's rate per section. The histogram covers books, measured on the
+   counted text (a long preface doesn't empty the first bins), and DP is taken across a book's sections (across a
+   single work it is always 0). Shakespeare's stats are unchanged. The dashboard picks its panels by
+   `summary.profile`: "By section" in the order of the text (more than 30 sections: the top 10 by rate, then "Show
+   all"), lines placed by section name, and in "More statistics" "Position in the text" without "Who says it" or
+   "Over time". A zero rate draws no bar.
 8. A strict Content-Security-Policy (`<meta>`; no inline script or `eval`, `wasm-unsafe-eval` for the module) and a
    check that nothing renders uploaded text as HTML.
 9. Docs: README, this plan, CLAUDE.md.
