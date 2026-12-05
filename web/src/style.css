@@ -451,10 +451,16 @@ svg.trie:active {
 
 /* Plot's own color legend */
 
-.empty {
+.empty,
+.once {
   color: var(--muted);
   font-size: 0.88rem;
   margin: 0.3rem 0;
+}
+
+/* The Most / Least switch above the frequent words. */
+.word-order {
+  margin-bottom: 0.4rem;
 }
 
 .bar-list {

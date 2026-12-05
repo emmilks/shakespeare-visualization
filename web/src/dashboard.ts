@@ -4,7 +4,7 @@
 // first time it is opened.
 
 import type { Api } from "./api";
-import { cap, esc, fmt, fmt1, place, plural } from "./format";
+import { cap, esc, fmt, fmt1, fmtRate, place, plural } from "./format";
 import type { Genre, Kwic, KwicEntry, NotFound, SectionCount, Stats, Summary, TopWord, WorkInfo } from "./types";
 import { barList, panel, type BarItem } from "./widgets";
 
@@ -75,6 +75,8 @@ export class Dashboard {
   private allWorks = false;
   private kwicOffset = 0;
   private more: MoreModule | null = null;
+  /** The word list shows the least frequent words instead of the most frequent. */
+  private rare = false;
   private width = 0;
 
   constructor(
@@ -83,6 +85,7 @@ export class Dashboard {
     private events: DashboardEvents,
   ) {
     el.addEventListener("click", (ev) => this.onClick(ev));
+    el.addEventListener("change", (ev) => this.onChange(ev));
     new ResizeObserver(() => {
       const w = this.el.clientWidth;
       if (this.width && Math.abs(w - this.width) > 24) this.drawMore();
@@ -108,15 +111,27 @@ export class Dashboard {
   }
 
   /**
-   * The corpus's most frequent words without function words, with their count and rate; a click searches one. Shown
-   * with or without a search.
+   * The corpus's most (or, switched, least) frequent words without function words, with their count and rate; a click
+   * searches one. Shown with or without a search.
    */
   private topWords(): string {
+    const s = this.summary;
+    if (!s) return "";
     const m = Number(this.stage);
-    const words = this.summary?.top_words[m] ?? [];
+    const words = (this.rare ? s.rare_words : s.top_words)[m];
     if (!words.length) return "";
     const sub = `Occurrences per 10,000 words (${["spoken text", "all text"][m]}), leaving out words like “the” and “and”`;
-    return panel("top", "Most frequent words", sub, barList(words.map(topWordBar), ""));
+    const body = orderSwitch(this.rare) + wordBars(words, s.top_words[m]) + onceNote(this.rare, s.once[m], words);
+    return panel("top", this.rare ? "Least frequent words" : "Most frequent words", sub, body);
+  }
+
+  /** Switches the word list between the most and least frequent words, keeping the focus on the switch. */
+  private setRare(rare: boolean): void {
+    const el = this.el.querySelector("#p-top");
+    if (rare === this.rare || !el) return;
+    this.rare = rare;
+    el.outerHTML = this.topWords();
+    this.el.querySelector<HTMLInputElement>("#p-top input:checked")?.focus();
   }
 
   /** An uploaded text: one work, counted section by section, without speakers or genres. */
@@ -285,6 +300,12 @@ export class Dashboard {
     if (this.stats) this.onControl(t, this.stats);
   }
 
+  /** The word list's Most / Least switch (radio buttons change on a click or an arrow key). */
+  private onChange(ev: Event): void {
+    const t = ev.target;
+    if (t instanceof HTMLInputElement && t.name === "word-order") this.setRare(t.value === "least");
+  }
+
   /** The buttons that change what the dashboard shows. */
   private onControl(t: Element, s: Stats): void {
     const controls: [string, (el: HTMLElement) => void][] = [
@@ -343,15 +364,34 @@ function workBar(r: WorkRow): BarItem {
   };
 }
 
+/** The word list's bars, on the most frequent word's scale, so the least frequent words show as slivers. */
+function wordBars(words: TopWord[], top: TopWord[]): string {
+  return barList(words.map(topWordBar), "", top.at(0)?.per_10k);
+}
+
 function topWordBar(t: TopWord): BarItem {
   return {
     label: t.word,
     sub: plural(t.count, "time"),
     value: t.per_10k,
-    display: fmt1(t.per_10k),
-    title: `${t.word}: ${plural(t.count, "occurrence")}, ${fmt1(t.per_10k)} per 10,000 words`,
+    display: fmtRate(t.per_10k),
+    title: `${t.word}: ${plural(t.count, "occurrence")}, ${fmtRate(t.per_10k)} per 10,000 words`,
     word: t.word,
   };
+}
+
+/** The Most / Least switch of the word list: radio buttons styled like the trie's layout switch. */
+function orderSwitch(rare: boolean): string {
+  const option = (value: string, on: boolean) =>
+    `<label><input type="radio" name="word-order" value="${value}"${on ? " checked" : ""}> ${cap(value)}</label>`;
+  return `<fieldset class="segmented word-order"><legend class="visually-hidden">Show the</legend>${option("most", !rare)}${option("least", rare)}</fieldset>`;
+}
+
+/** Under the least frequent words: how many other words also occur only once. */
+function onceNote(rare: boolean, once: number, shown: TopWord[]): string {
+  const more = once - shown.filter((t) => t.count === 1).length;
+  if (!rare || more <= 0) return "";
+  return `<p class="once">${plural(more, "more word")} ${more === 1 ? "occurs" : "occur"} only once.</p>`;
 }
 
 function sectionBar(r: SectionCount): BarItem {

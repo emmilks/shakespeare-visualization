@@ -116,3 +116,18 @@ test("the corpus's most frequent words are on the dashboard with a word searched
   await top.first().getByRole("button").click();
   await expect(page.locator("#info")).toContainText("lord · 2,745 occurrences");
 });
+
+test("the word list switches to the least frequent words", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#info")).toContainText("love · ");
+  await page.locator("#p-top").getByLabel("Least").check();
+  await expect(page.locator("#p-top h2")).toHaveText("Least frequent words");
+  const rows = page.locator("#p-top li");
+  await expect(rows).toHaveCount(5);
+  for (const title of await rows.evaluateAll((li) => li.map((r) => r.getAttribute("title") ?? ""))) {
+    expect(title).toMatch(/^[a-z'-]+: 1 occurrence, /);
+  }
+  await expect(page.locator("#p-top .once")).toHaveText(/^[\d,]+ more words occur only once\.$/);
+  await page.locator("#p-top").getByLabel("Most").check();
+  await expect(rows.first()).toHaveAttribute("title", "lord: 2,745 occurrences, 31 per 10,000 words");
+});

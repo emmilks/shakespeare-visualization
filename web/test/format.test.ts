@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cap, clip, esc, fmt, fmt1, fmt2, place, plural } from "../src/format";
+import { cap, clip, esc, fmt, fmt1, fmt2, fmtRate, place, plural } from "../src/format";
 import type { Location, WorkInfo } from "../src/types";
 
 describe("format", () => {
@@ -7,6 +7,13 @@ describe("format", () => {
     expect(fmt(813923)).toBe("813,923");
     expect(fmt1(2505.21)).toBe("2,505.2");
     expect(fmt2(0.2821)).toBe("0.28");
+  });
+
+  it("keeps two significant digits in a rate below 0.1", () => {
+    expect(fmtRate(0.012286)).toBe("0.012");
+    expect(fmtRate(0.1333)).toBe("0.1");
+    expect(fmtRate(30.97)).toBe("31");
+    expect(fmtRate(0)).toBe("0");
   });
 
   it("pluralizes", () => {
