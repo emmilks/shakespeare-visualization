@@ -70,3 +70,33 @@ fn complete_and_trie_view() {
 fn rejects_bad_bytes() {
     assert!(Explorer::new(b"not a corpus").is_err());
 }
+
+/// An uploaded text: any text, built with the profile that fits it.
+const UPLOAD: &str =
+    "Title: A Tale\n\nCHAPTER I.\n\nThe cat sat on the mat.\n\nCHAPTER II.\n\nThe dog sat on the cat.\n";
+
+#[test]
+fn from_text_builds_an_uploaded_text() {
+    let ex = Explorer::from_text(UPLOAD.as_bytes()).unwrap_or_else(|_| panic!("the text is accepted"));
+    let s = ex.summary();
+    assert!(s.starts_with("{\"profile\":\"generic\",\"edition\":"), "{s}");
+    assert!(s.contains("\"warnings\":[]"), "{s}");
+    assert!(s.contains("\"kind\":\"book\""), "{s}");
+    let stats = ex.stats("cat", false);
+    assert!(stats.starts_with("{\"found\":true,\"query\":\"cat\""), "{stats}");
+}
+
+#[test]
+fn the_shakespeare_summary_names_its_profile() {
+    assert!(explorer().summary().starts_with("{\"profile\":\"shakespeare\","));
+}
+
+// The refusal's message, as the page will show it (a `JsError`, so WebAssembly only).
+#[cfg(target_arch = "wasm32")]
+#[test]
+fn from_text_refuses_a_binary_file() {
+    let err = Explorer::from_text(b"PK\x03\x04 a zip renamed .txt").err().expect("refused");
+    // A JS `Error`; its debug text includes the message.
+    let shown = format!("{:?}", wasm_bindgen::JsValue::from(err));
+    assert!(shown.contains("Line 1 contains the control character U+0003"), "{shown}");
+}

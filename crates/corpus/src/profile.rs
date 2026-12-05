@@ -7,8 +7,10 @@ use crate::generic::segment_generic;
 use crate::segment::{segment, Edition, Segmented};
 use crate::works::{Genre, WorkKind};
 
-/// How a text is segmented. The variant order is part of the `corpus.bin` format.
+/// How a text is segmented. The variant order is part of the `corpus.bin` format (postcard stores the
+/// variant's index); the browser gets the lowercase name (`"shakespeare"`, `"generic"`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Profile {
     /// eBook #100, the complete works: plays (acts, scenes, speakers, stage directions),
     /// the Sonnets and the poems.

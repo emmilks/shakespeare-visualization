@@ -5,7 +5,7 @@ use corpus::index::mode;
 use corpus::json;
 use corpus::stats::{self, Resolved};
 use corpus::view::{self, ViewOpts};
-use corpus::Index;
+use corpus::{build_checked, Index};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -21,7 +21,13 @@ impl Explorer {
         Index::from_bytes(bytes).map(|ix| Explorer { ix }).map_err(|e| JsError::new(&e.to_string()))
     }
 
-    /// Edition, totals, works and Zipf curve samples.
+    /// Builds an explorer from a text a user uploaded: checked, cleaned and segmented with the profile that fits it
+    /// (`corpus::input`). A refused text's error message is written for the user.
+    pub fn from_text(bytes: &[u8]) -> Result<Explorer, JsError> {
+        build_checked(bytes).map(|corpus| Explorer { ix: Index::new(corpus) }).map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    /// Profile, edition, warnings, totals, works and Zipf curve samples.
     pub fn summary(&self) -> String {
         stats::corpus_summary(&self.ix)
     }

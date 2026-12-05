@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use crate::ids::{to_u16, to_u32};
 use crate::index::{genre_index, mode, Index, GENRES};
 use crate::json;
+use crate::profile::Profile;
 use crate::segment::Kind;
 use crate::tokenize::{normalize_query, tokenize_spans};
 use crate::trie::NodeId;
@@ -645,10 +646,13 @@ struct WorkInfo<'a> {
     tokens: [u64; 2],
 }
 
-/// The corpus overview: edition, totals per mode, works and Zipf curve samples.
+/// The corpus overview: profile, edition, warnings (e.g. skipped words in an upload), totals per mode, works and
+/// Zipf curve samples.
 #[derive(Serialize)]
 struct Summary<'a> {
+    profile: Profile,
     edition: &'static str,
+    warnings: &'a [String],
     tokens: [u64; 2],
     vocab_size: [u32; 2],
     works: Vec<WorkInfo<'a>>,
@@ -673,7 +677,9 @@ pub fn corpus_summary(ix: &Index) -> String {
         })
         .collect();
     json::to_string(&Summary {
+        profile: seg.profile,
         edition: seg.edition.as_str(),
+        warnings: &seg.warnings,
         tokens: ix.totals,
         vocab_size: ix.vocab_size,
         works,
