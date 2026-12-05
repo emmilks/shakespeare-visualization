@@ -220,8 +220,8 @@ pub struct Stats {
     /// Per section with counted tokens, in reading order; empty for Shakespeare.
     pub by_section: Vec<SectionCount>,
     pub works_containing: u32,
-    /// Gries' deviation of proportions across works: 0 = spread exactly like
-    /// the corpus, 1 = all in one tiny work.
+    /// Gries' deviation of proportions across works (a book's sections): 0 = spread
+    /// exactly like the corpus, 1 = all in one tiny work or section.
     #[serde(serialize_with = "json::num")]
     pub dispersion_dp: f64,
     pub top_speakers: Vec<SpeakerCount>,
@@ -285,7 +285,7 @@ pub fn compute(ix: &Index, q: &Query, include_stage: bool) -> Stats {
         by_genre: by_genre(ix, &occ.per_work, m),
         by_section: by_section(ix, &occ.per_section, m),
         works_containing,
-        dispersion_dp: dispersion(ix, &occ.per_work, m),
+        dispersion_dp: dispersion(ix, &occ, m),
         top_speakers,
         top_speakers_by_rate,
         collocates: collocates(ix, q, &positions, m, 20, true),
@@ -392,16 +392,24 @@ fn by_genre(ix: &Index, per_work: &[u64], m: usize) -> Vec<GenreCount> {
     GENRES.iter().enumerate().map(row).collect()
 }
 
-/// Gries' DP: half the sum of differences between each work's share of the
-/// occurrences and its share of the corpus.
-fn dispersion(ix: &Index, per_work: &[u64], m: usize) -> f64 {
-    let f: u64 = per_work.iter().sum();
-    let n = ix.totals[m];
+/// Gries' DP across the works, or across a book's sections (a single work would always give 0).
+fn dispersion(ix: &Index, occ: &Occurrences, m: usize) -> f64 {
+    if ix.sections.is_empty() {
+        deviation_of_proportions(&occ.per_work, &ix.work_totals[m], ix.totals[m])
+    } else {
+        deviation_of_proportions(&occ.per_section, &ix.sections.totals[m], ix.totals[m])
+    }
+}
+
+/// Gries' DP: half the sum of differences between each part's share of the
+/// occurrences and its share (`sizes` of `n` tokens) of the corpus.
+fn deviation_of_proportions(counts: &[u64], sizes: &[u64], n: u64) -> f64 {
+    let f: u64 = counts.iter().sum();
     if f == 0 || n == 0 {
         return 0.0;
     }
-    let diff = |(w, &c): (usize, &u64)| (c as f64 / f as f64 - ix.work_totals[m][w] as f64 / n as f64).abs();
-    0.5 * per_work.iter().enumerate().map(diff).sum::<f64>()
+    let diff = |(&c, &size): (&u64, &u64)| (c as f64 / f as f64 - size as f64 / n as f64).abs();
+    0.5 * counts.iter().zip(sizes).map(diff).sum::<f64>()
 }
 
 /// The short title of the first work with an occurrence.

@@ -64,6 +64,8 @@ fn a_word_is_counted_in_each_section_under_its_heading() {
         vec![(1, "Letter 1", 1, 6), (2, "Letter 2", 0, 4), (3, "CHAPTER I.", 2, 9), (4, "CHAPTER II.", 1, 5)]
     );
     assert_eq!(s.by_section[3].per_10k, 2000.0);
+    // Dispersion is across the sections: half of |0 - 4/24| + |2/4 - 9/24| + |1/4 - 5/24|.
+    assert!((s.dispersion_dp - 1.0 / 6.0).abs() < 1e-12, "{}", s.dispersion_dp);
     // The book is one work, and the histogram covers it.
     assert_eq!(s.position_histogram.iter().sum::<u64>(), 4);
     assert_eq!(s.position_histogram.len(), stats::POSITION_BINS);
