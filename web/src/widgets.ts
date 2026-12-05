@@ -16,10 +16,13 @@ export interface BarItem {
   color?: string;
 }
 
-/** A ranked list of labeled horizontal bars (plain HTML, so labels can be buttons). */
-export function barList(items: BarItem[], empty: string): string {
+/**
+ * A ranked list of labeled horizontal bars (plain HTML, so labels can be buttons). Bars are scaled to `scale` when
+ * given, else to the largest value.
+ */
+export function barList(items: BarItem[], empty: string, scale?: number): string {
   if (!items.length) return `<p class="empty">${esc(empty)}</p>`;
-  const max = Math.max(...items.map((d) => d.value)) || 1;
+  const max = scale || Math.max(...items.map((d) => d.value)) || 1;
   const rows = items
     .map((d) => {
       const name = `${esc(d.label)}${d.sub ? ` <small>${esc(d.sub)}</small>` : ""}`;

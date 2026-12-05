@@ -28,6 +28,11 @@ export function summary(): Summary {
       ["the", "and", "i", "to", "of"].map((word, i) => ({ word, count: 27_000 - 1000 * i, per_10k: 331.7 - 12 * i })),
       [{ word: "the", count: 28_000, per_10k: 311.1 }],
     ],
+    rare_words: [
+      ["abed", "abjure", "abode", "abound", "abroach"].map((word) => ({ word, count: 1, per_10k: 0.01 })),
+      [{ word: "abed", count: 1, per_10k: 0.01 }],
+    ],
+    once: [9_412, 9_500],
     zipf: [
       [
         [1, 30_000],

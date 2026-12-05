@@ -91,6 +91,42 @@ describe("Dashboard", () => {
     expect(search).toHaveBeenCalledWith("i");
   });
 
+  it("switches the word list to the least frequent words and back", () => {
+    const { el, dash, search, click } = setup();
+    dash.show(stats(), false);
+    const labels = () => [...el.querySelectorAll("#p-top .bl-label")].map((b) => b.textContent);
+    const checked = () => el.querySelector<HTMLInputElement>("#p-top input:checked")!.value;
+    expect(checked()).toBe("most");
+    expect(el.querySelector("#p-top .once")).toBeNull();
+    click("#p-top input[value='least']");
+    expect(el.querySelector("#p-top h2")!.textContent).toBe("Least frequent words");
+    expect(labels()).toEqual(["abed 1 time", "abjure 1 time", "abode 1 time", "abound 1 time", "abroach 1 time"]);
+    expect(el.querySelector("#p-top .once")!.textContent).toBe("9,407 more words occur only once.");
+    // Rates too small for one decimal keep two digits; the bars share the most frequent word's scale.
+    expect(el.querySelector("#p-top .bl-val")!.textContent).toBe("0.01");
+    expect(el.querySelector<HTMLElement>("#p-top .bl-bar")!.style.width).toBe("0.5%");
+    expect(document.activeElement).toBe(el.querySelector("#p-top input[value='least']"));
+    click("#p-top [data-word='abjure']");
+    expect(search).toHaveBeenCalledWith("abjure");
+    // The choice stays for the next search and in the empty state; stage text has its own list and count.
+    dash.show(null, true);
+    expect(checked()).toBe("least");
+    expect(labels()).toEqual(["abed 1 time"]);
+    expect(el.querySelector("#p-top .once")!.textContent).toBe("9,499 more words occur only once.");
+    dash.setSummary({ ...summary(), once: [6, 6] });
+    dash.show(stats(), false);
+    expect(el.querySelector("#p-top .once")!.textContent).toBe("1 more word occurs only once.");
+    dash.setSummary({ ...summary(), once: [5, 5] });
+    dash.show(stats(), false);
+    expect(el.querySelector("#p-top .once")).toBeNull();
+    click("#p-top input[value='most']");
+    expect(el.querySelector("#p-top h2")!.textContent).toBe("Most frequent words");
+    expect(labels()[0]).toBe("the 27,000 times");
+    // Choosing the shown list again changes nothing.
+    click("#p-top input[value='most']");
+    expect(checked()).toBe("most");
+  });
+
   it("shows collocate chips that search their word", () => {
     const { el, dash, search, click } = setup();
     dash.show(stats(), false);

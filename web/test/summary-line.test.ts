@@ -153,6 +153,8 @@ describe("uploadLine", () => {
     vocab_size: [7_072, 7_072],
     works,
     top_words: [[], []],
+    rare_words: [[], []],
+    once: [0, 0],
     zipf: [[], []],
   });
 

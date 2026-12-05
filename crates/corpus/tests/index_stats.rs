@@ -197,6 +197,37 @@ fn top_words_are_the_most_frequent_without_function_words() {
 }
 
 #[test]
+fn rare_words_are_the_least_frequent_without_function_words() {
+    for ix in indexes() {
+        for m in 0..2 {
+            let rare = stats::rare_words(&ix, m, stats::TOP_WORDS);
+            assert_eq!(rare.len(), 5);
+            let ids: Vec<usize> = rare.iter().map(|t| ix.corpus.word_ids[&t.word] as usize).collect();
+            for (t, &id) in rare.iter().zip(&ids) {
+                assert_eq!(t.count, ix.counts[m][id]);
+                assert!((t.per_10k - t.count as f64 * 10_000.0 / ix.totals[m] as f64).abs() < 1e-9);
+            }
+            assert!(rare.iter().all(|t| !stats::STOPWORDS.contains(&t.word.as_str())), "{rare:?}");
+            // The samples have many words seen once: the first five of them, in the order they appear.
+            assert!(rare.iter().all(|t| t.count == 1), "{rare:?}");
+            assert!(ids.windows(2).all(|p| p[0] < p[1]), "{ids:?}");
+            let content = |w: usize| ix.counts[m][w] > 0 && !stats::STOPWORDS.contains(&ix.corpus.vocab[w].as_str());
+            let once: Vec<usize> = (0..ix.counts[m].len()).filter(|&w| content(w) && ix.counts[m][w] == 1).collect();
+            assert_eq!(ids, once[..5]);
+            assert_eq!(stats::once_count(&ix, m), once.len() as u64);
+        }
+    }
+    // Without words seen once, the rarest come first; ties keep the order the words first appear in, and "and" and
+    // "then" are function words.
+    let ix = Index::new(Corpus::build_any("Bees and ants. Ants and bees, then cats. Cats, cats, bees."));
+    let words: Vec<(String, u64)> = stats::rare_words(&ix, 0, 10).into_iter().map(|t| (t.word, t.count)).collect();
+    let expected = [("ants", 2), ("bees", 3), ("cats", 3)];
+    assert_eq!(words, expected.map(|(w, c)| (w.to_string(), c)));
+    assert_eq!(stats::once_count(&ix, 0), 0);
+    assert_eq!(stats::rare_words(&ix, 0, 2).len(), 2);
+}
+
+#[test]
 fn stats_survive_corpus_bin() {
     for ix in indexes() {
         let back = Index::from_bytes(&ix.corpus.to_bytes()).unwrap();

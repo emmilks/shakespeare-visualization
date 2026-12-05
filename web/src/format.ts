@@ -6,6 +6,11 @@ export const fmt = (n: number) => n.toLocaleString("en-US");
 export const fmt1 = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 1 });
 export const fmt2 = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
+/** A rate like `fmt1`, but one below 0.1 keeps two significant digits instead of showing as 0: "0.012". */
+export function fmtRate(n: number): string {
+  return n > 0 && n < 0.1 ? n.toLocaleString("en-US", { maximumSignificantDigits: 2 }) : fmt1(n);
+}
+
 /** "1 word", "2 words", "1,035 occurrences". */
 export const plural = (n: number, word: string) => `${fmt(n)} ${word}${n === 1 ? "" : "s"}`;
 

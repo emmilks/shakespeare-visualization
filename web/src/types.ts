@@ -32,7 +32,7 @@ export type WorkInfo = z.infer<typeof WorkInfoSchema>;
 export const ProfileSchema = z.enum(["shakespeare", "generic"]);
 export type Profile = z.infer<typeof ProfileSchema>;
 
-/** One of the corpus's most frequent words. */
+/** One of the corpus's most or least frequent words. */
 export const TopWordSchema = z.object({
   word: z.string(),
   count: z.number(),
@@ -50,6 +50,10 @@ export const SummarySchema = z.object({
   works: z.array(WorkInfoSchema),
   /** The 5 most frequent words, per mode, without function words ("the", "and"…). */
   top_words: perMode(z.array(TopWordSchema)),
+  /** The 5 least frequent words, per mode, without function words: usually the first 5 seen only once. */
+  rare_words: perMode(z.array(TopWordSchema)),
+  /** How many words, per mode and without function words, occur exactly once. */
+  once: perMode(z.number()),
   /** [rank, count] samples of the rank–frequency curve, per mode. */
   zipf: perMode(z.array(z.tuple([z.number(), z.number()]))),
 });

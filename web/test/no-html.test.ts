@@ -78,6 +78,24 @@ describe("text from a file is never HTML", () => {
     }
   });
 
+  it("in the least frequent words", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+      },
+    );
+    const el = document.createElement("section");
+    document.body.replaceChildren(el);
+    const api = { kwicSample: vi.fn() };
+    const dash = new Dashboard(el, api as unknown as Api, { search: vi.fn() });
+    dash.setSummary(poisoned(summary()));
+    dash.show(null, false);
+    el.querySelector<HTMLElement>("#p-top input[value='least']")!.click();
+    expect(el.querySelectorAll("#p-top li")).toHaveLength(5);
+    expectText(el);
+  });
+
   it("in More statistics on its own, with every chart", () => {
     const el = document.createElement("div");
     renderMore(el, poisoned(stats()), poisoned(summary()), false);

@@ -20,7 +20,7 @@ deploy job (and maybe a bundle-size check) when going public, and optional speak
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 180 Rust (incl. 31 for `ingest`), 9 WASM, 105 Vitest, 11 Playwright; update them
+repo root. Current test counts: 181 Rust (incl. 31 for `ingest`), 9 WASM, 108 Vitest, 12 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -150,6 +150,11 @@ Things to know:
   legend spilled under the dashboard; 72vh is now a minimum (Playwright checks three window sizes). "Most frequent
   words" first showed only with an empty search, and the page opens on "love", so it went unseen; it is now always
   shown, below the places. 180 Rust (incl. 31 for `ingest`), 9 WASM, 105 Vitest, 11 Playwright tests.
+- Issue #11 (2026-12-05, the user's GitHub issue): the word list has a Most / Least switch. Most words occur once, so
+  "least frequent" is a tie; the user chose the first 5 words seen once in reading order (`rare_words`, ties in
+  first-seen order) and a note with how many more occur once (`once`; 12,608 in Shakespeare's spoken text). Rare
+  rates show two significant digits (`fmtRate`, "0.011") and the bars share the most frequent word's scale. 181 Rust
+  (incl. 31 for `ingest`), 9 WASM, 108 Vitest, 12 Playwright tests.
 - Next: see "Later" (deploy job when going public).
 
 ## Generalizing to any text
