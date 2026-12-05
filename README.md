@@ -250,3 +250,12 @@ web/src/wasm            generated WASM package (git-ignored)
 ```
 
 Work metadata (genre, approximate year) lives in `crates/corpus/src/works.rs`.
+
+## License
+
+The code is under the MIT License (see `LICENSE`), as `Cargo.toml` declares. It does not cover the texts: the
+Shakespeare edition and the pinned test texts (Samuel Butler's 1898 and 1900 translations of the Iliad and the
+Odyssey, Frankenstein, Hamlet, the Sonnets) are public domain in the United States, from Project Gutenberg. The
+repository holds only two short excerpts of them, as test fixtures in `crates/corpus/tests/fixtures/`; the full texts
+and `corpus.bin` are downloaded and built locally. "Project Gutenberg" is a trademark: anyone publishing the texts
+themselves should keep Project Gutenberg's license with them or remove the name.
