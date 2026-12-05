@@ -20,7 +20,7 @@ deploy job (and maybe a bundle-size check) when going public, and optional speak
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 175 Rust (incl. 31 for `ingest`), 9 WASM, 101 Vitest, 7 Playwright; update them
+repo root. Current test counts: 178 Rust (incl. 31 for `ingest`), 9 WASM, 103 Vitest, 8 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -138,6 +138,12 @@ Things to know:
   by position in the text. Step 8 done: a strict Content-Security-Policy, and a test that no text from a file is
   rendered as HTML. Step 9 done: README (with "How an opened file is kept safe"), this plan and `CLAUDE.md` ("Opened
   files are hostile"). 175 Rust (incl. 31 for `ingest`), 9 WASM, 101 Vitest, 7 Playwright tests.
+- Author and top words (2026-12-05, at the user's request): each work records its author (Shakespeare for his
+  works, a book's Gutenberg `Author:` line; `corpus.bin` format version 5) and the summary carries the 5 most frequent
+  words per mode. Before a search the line above the trie names the author ("44 works by William Shakespeare",
+  "Frankenstein by Mary Wollstonecraft Shelley"), as does an opened file's status line, and the dashboard shows "Most
+  frequent words" with their occurrences and rate per 10,000 words (click one to search it). 178 Rust (incl. 31 for
+  `ingest`), 9 WASM, 103 Vitest, 8 Playwright tests.
 - Next: see "Later" (deploy job when going public).
 
 ## Generalizing to any text
