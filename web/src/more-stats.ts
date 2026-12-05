@@ -2,7 +2,7 @@
 // Observable Plot only when the reader opens the area.
 
 import * as Plot from "@observablehq/plot";
-import { fmt, fmt1, fmt2, plural } from "./format";
+import { esc, fmt, fmt1, fmt2, plural } from "./format";
 import type { Genre, SpeakerCount, Stats, Summary, WorkCount } from "./types";
 import { barList, panel, table } from "./widgets";
 
@@ -37,7 +37,8 @@ export function renderMore(el: HTMLElement, s: Stats, summary: Summary, stage: b
 
 /** The panels, charts still empty: Shakespeare's speakers and years only for Shakespeare. */
 function panels(s: Stats, book: boolean): string[] {
-  const name = s.is_word ? `“${s.query}”` : `words starting with “${s.query}”`;
+  // Panel subtitles are HTML: the search text is escaped.
+  const name = esc(s.is_word ? `“${s.query}”` : `words starting with “${s.query}”`);
   const rank = s.rank ? `; ${name} is number ${fmt(s.rank)}` : "";
   const zipf = panel("zipf", "Rank and frequency", `Every word in the corpus by rank (log–log)${rank}`, PLOT);
   if (book) return [positionPanel(s, name, book), zipf];
