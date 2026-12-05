@@ -290,17 +290,23 @@ fn segment_play_work(ctx: &mut Ctx, title: &str, after_title: usize, end: usize)
 
 /// Returns the text to segment and the number of lines skipped before it.
 fn strip_boilerplate<'a>(raw: &'a str, edition: Edition, warnings: &mut Vec<String>) -> (&'a str, u32) {
+    if edition == Edition::Unknown {
+        warnings.push(
+            "Neither Gutenberg START/END markers nor 1994 copyright notices found; reading the whole file.".into(),
+        );
+    }
+    gutenberg_body(raw)
+}
+
+/// The text between Gutenberg's START and END markers (all of it when they are missing), and the line number of
+/// its first line in `raw`.
+fn gutenberg_body(raw: &str) -> (&str, u32) {
     let start = match raw.find("*** START OF") {
         Some(i) => raw[i..].find('\n').map_or(raw.len(), |nl| i + nl + 1),
         None => 0,
     };
     let end_markers = ["*** END OF", "End of this Etext", "End of the Project Gutenberg", "End of Project Gutenberg"];
     let end = end_markers.iter().filter_map(|m| raw[start..].find(m)).min().map_or(raw.len(), |i| start + i);
-    if edition == Edition::Unknown {
-        warnings.push(
-            "Neither Gutenberg START/END markers nor 1994 copyright notices found; reading the whole file.".into(),
-        );
-    }
     let offset = to_u32(raw[..start].matches('\n').count());
     (&raw[start..end], offset)
 }
