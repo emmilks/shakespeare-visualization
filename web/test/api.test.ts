@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Api } from "../src/api";
+import { summary } from "./fixtures";
 
 /** Stands in for the WASM worker: records what it is sent; tests answer through `reply`. */
 class FakeWorker {
@@ -77,6 +78,36 @@ describe("Api", () => {
     FakeWorker.last.reply({ id: 1, result: [{ word: "love", count: 2 }] });
     await expect(done).resolves.toEqual([{ word: "love", count: 2 }]);
     log.mockRestore();
+  });
+
+  it("hands an upload's bytes to the worker and returns the new corpus's summary", async () => {
+    const api = new Api();
+    const w = FakeWorker.last;
+    const post = vi.spyOn(w, "postMessage");
+    const bytes = new TextEncoder().encode("The cat sat.");
+    const loaded = api.loadText(bytes);
+    expect(post).toHaveBeenCalledWith({ id: 1, method: "load_text", args: [bytes] }, [bytes.buffer]);
+    const generic = {
+      ...summary(),
+      profile: "generic",
+      warnings: ["1 word was longer than 100 characters and skipped."],
+    };
+    w.reply({ id: 1, result: generic });
+    await expect(loaded).resolves.toEqual(generic);
+    const refused = api.loadText(new Uint8Array([0]));
+    w.reply({ id: 2, error: "Line 1 contains the control character U+0000: this is not a plain text file." });
+    await expect(refused).rejects.toThrow(/^Line 1 contains the control character U\+0000/);
+    const back = api.useShakespeare();
+    expect(w.sent.at(-1)).toEqual({ id: 3, method: "use_shakespeare", args: [] });
+    w.reply({ id: 3, result: summary() });
+    await expect(back).resolves.toMatchObject({ profile: "shakespeare" });
+  });
+
+  it("rejects a summary with an unknown profile", async () => {
+    const api = new Api();
+    const loaded = api.loadText(new Uint8Array([97]));
+    FakeWorker.last.reply({ id: 1, result: { ...summary(), profile: "klingon" } });
+    await expect(loaded).rejects.toThrow("profile");
   });
 
   it("passes every method's arguments, with defaults", () => {

@@ -5,7 +5,17 @@ import { settle } from "./fixtures";
 // The generated WASM bindings: an Explorer whose methods echo their arguments as JSON.
 const init = vi.fn(() => Promise.resolve());
 class Explorer {
-  constructor(readonly bytes: Uint8Array) {}
+  /** Every explorer made, in order: Shakespeare's first, then the uploads'. */
+  static made: Explorer[] = [];
+  /** Like `corpus::input`, refuses a text with a NUL byte. */
+  static from_text = (bytes: Uint8Array) => {
+    if (bytes.includes(0)) throw new Error("Line 1 contains the control character U+0000.");
+    return new Explorer(bytes);
+  };
+  constructor(readonly bytes: Uint8Array) {
+    Explorer.made.push(this);
+  }
+  free = vi.fn();
   summary = () => JSON.stringify({ bytes: this.bytes.length });
   complete = (...a: unknown[]) => JSON.stringify(["complete", ...a]);
   stats = (...a: unknown[]) => JSON.stringify(["stats", ...a]);
@@ -77,6 +87,55 @@ describe("worker", () => {
     ]);
     expect(log).toHaveBeenCalledWith("unreadable request", "hello");
     log.mockRestore();
+  });
+
+  it("switches to an uploaded text and back to Shakespeare, freeing each replaced upload", async () => {
+    Explorer.made = [];
+    await startWorker({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+    await settle();
+    posted = [];
+    send(1, "load_text", [new Uint8Array([104, 105])]);
+    send(2, "load_text", [new Uint8Array([104, 105, 33])]);
+    send(3, "stats", ["hi", false]);
+    send(4, "load_text", [new Uint8Array([104, 0])]);
+    send(5, "summary");
+    send(6, "load_text", ["not bytes"]);
+    send(7, "load_text", [new Uint8Array(15 * 1024 * 1024 + 1)]);
+    send(8, "use_shakespeare");
+    send(9, "summary");
+    expect(posted).toEqual([
+      { id: 1, result: { bytes: 2 } },
+      { id: 2, result: { bytes: 3 } },
+      { id: 3, result: ["stats", "hi", false] },
+      { id: 4, error: "Line 1 contains the control character U+0000." },
+      { id: 5, result: { bytes: 3 } },
+      { id: 6, error: expect.stringMatching(/^bad request: .*args/s) },
+      { id: 7, error: expect.stringMatching(/^bad request: .*over 15 MB/s) },
+      { id: 8, result: { bytes: 4 } },
+      { id: 9, result: { bytes: 4 } },
+    ]);
+    const [shakespeare, first, second] = Explorer.made;
+    expect(shakespeare.free).not.toHaveBeenCalled();
+    expect(first.free).toHaveBeenCalledTimes(1);
+    expect(second.free).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers an upload sent before the corpus is loaded once it is, in order", async () => {
+    vi.resetModules();
+    let respond: (r: Partial<Response>) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise((r) => (respond = r))),
+    );
+    await import("../src/worker");
+    send(1, "load_text", [new Uint8Array([97])]);
+    send(2, "summary");
+    respond({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+    await settle();
+    expect(posted.slice(1)).toEqual([
+      { id: 1, result: { bytes: 1 } },
+      { id: 2, result: { bytes: 1 } },
+    ]);
   });
 
   it("reports a failed load, also to the requests waiting for it", async () => {

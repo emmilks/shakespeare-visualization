@@ -16,7 +16,9 @@ export function summary(): Summary {
     tokens: [10_000 + i, 11_000 + i],
   }));
   return {
+    profile: "shakespeare",
     edition: "test edition",
+    warnings: [],
     tokens: [813_923, 900_000],
     vocab_size: [28_107, 29_000],
     works,

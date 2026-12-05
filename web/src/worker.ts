@@ -1,6 +1,7 @@
-// Web Worker that owns the WASM `Explorer`. Messages in: {id, method, args};
-// messages out: {id, result} or {id, error}, plus one {ready} / {failed} at startup.
-// Requests are checked against RequestSchema before they reach the Explorer.
+// Web Worker that owns the WASM `Explorer`s: Shakespeare's, loaded at startup, and the one for a text the user
+// uploaded, if any. Queries go to the current one. Messages in: {id, method, args}; messages out: {id, result} or
+// {id, error}, plus one {ready} / {failed} at startup. Requests are checked against RequestSchema before they reach
+// an Explorer; an uploaded text is checked again, and cleaned, in Rust (`corpus::input`).
 
 import { z } from "zod/mini";
 import init, { Explorer } from "./wasm/shakespeare_wasm.js";
@@ -9,6 +10,10 @@ const id = z.number();
 const query = z.string();
 const stage = z.boolean();
 const size = z.number();
+
+/** Largest upload, as in `corpus::input::MAX_BYTES`. */
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+const upload = z.instanceof(Uint8Array).check(z.refine((b) => b.length <= MAX_UPLOAD_BYTES, "the file is over 15 MB"));
 
 /** Each method with the arguments the Explorer takes, in order. */
 const RequestSchema = z.discriminatedUnion("method", [
@@ -19,10 +24,13 @@ const RequestSchema = z.discriminatedUnion("method", [
   z.object({ id, method: z.literal("kwic_sample"), args: z.tuple([query, stage, size]) }),
   z.object({ id, method: z.literal("trie_view"), args: z.tuple([query, stage, size, size, size, size]) }),
   z.object({ id, method: z.literal("expand"), args: z.tuple([id, stage, size, z.nullable(id)]) }),
+  z.object({ id, method: z.literal("load_text"), args: z.tuple([upload]) }),
+  z.object({ id, method: z.literal("use_shakespeare"), args: z.tuple([]) }),
 ]);
 export type Request = z.infer<typeof RequestSchema>;
 
-let explorer: Explorer | null = null;
+/** Shakespeare's explorer, and the one queries go to (Shakespeare's or an upload's); null until loaded. */
+let explorers: { shakespeare: Explorer; current: Explorer } | null = null;
 const queue: Request[] = [];
 
 /** Each method's arguments, keyed by its name. */
@@ -38,7 +46,19 @@ const handlers: { [M in Method]: (ex: Explorer, args: ArgsOf[M]) => string } = {
   kwic_sample: (ex, args) => ex.kwic_sample(...args),
   trie_view: (ex, args) => ex.trie_view(...args),
   expand: (ex, args) => ex.expand(...args),
+  load_text: (_, [bytes]) => switchTo(Explorer.from_text(bytes)),
+  use_shakespeare: () => switchTo(null),
 };
+
+/** Makes `next` (or, given null, Shakespeare's) the current explorer, frees a replaced upload, and returns the new
+ * current corpus's summary. A refused upload throws before anything changes. */
+function switchTo(next: Explorer | null): string {
+  if (!explorers) throw new Error("the corpus is not loaded yet");
+  const { shakespeare, current } = explorers;
+  if (current !== shakespeare) current.free();
+  explorers.current = next ?? shakespeare;
+  return explorers.current.summary();
+}
 
 /** Calls the Explorer method named in the request. */
 function call<M extends Method>(ex: Explorer, req: { method: M; args: ArgsOf[M] }): string {
@@ -64,7 +84,7 @@ function reject(data: unknown, error: z.core.$ZodError): void {
 self.onmessage = (ev: MessageEvent<unknown>) => {
   const req = RequestSchema.safeParse(ev.data);
   if (!req.success) reject(ev.data, req.error);
-  else if (explorer) answer(explorer, req.data);
+  else if (explorers) answer(explorers.current, req.data);
   else queue.push(req.data);
 };
 
@@ -75,12 +95,13 @@ async function start(): Promise<void> {
   const bytes = new Uint8Array(await res.arrayBuffer());
   const t1 = performance.now();
   const ex = new Explorer(bytes);
-  explorer = ex;
+  explorers = { shakespeare: ex, current: ex };
   const t2 = performance.now();
   self.postMessage({
     ready: { fetchMs: Math.round(t1 - t0), indexMs: Math.round(t2 - t1), bytes: bytes.length },
   });
-  for (const req of queue.splice(0)) answer(ex, req);
+  // In order: a queued upload changes the explorer the requests after it go to.
+  for (const req of queue.splice(0)) answer(explorers.current, req);
 }
 
 start().catch((e) => {

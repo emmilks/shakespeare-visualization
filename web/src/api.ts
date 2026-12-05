@@ -36,6 +36,9 @@ const WorkerMessageSchema = z.union([
   z.object({ id: z.number(), result: z.unknown() }),
 ]);
 
+/** A schema the worker's answer must match. */
+type Schema<T> = z.ZodMiniType<T>;
+
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 
 export class Api {
@@ -64,13 +67,29 @@ export class Api {
   }
 
   /** Sends one call; the answer must match `schema`, or the promise rejects with the mismatch. */
-  private async call<T>(schema: z.ZodMiniType<T>, method: string, ...args: unknown[]): Promise<T> {
+  private call<T>(schema: Schema<T>, method: string, ...args: unknown[]): Promise<T> {
+    return this.send(schema, method, args, []);
+  }
+
+  /** Posts `{id, method, args}`, handing the `transfer` buffers to the worker instead of copying them. */
+  private async send<T>(schema: Schema<T>, method: string, args: unknown[], transfer: Transferable[]): Promise<T> {
     const id = this.nextId++;
     const result = await new Promise<unknown>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ id, method, args });
+      this.worker.postMessage({ id, method, args }, transfer);
     });
     return schema.parse(result);
+  }
+
+  /** Replaces the corpus with an uploaded text (its bytes; their buffer moves to the worker and is empty here
+   * afterwards). Rejects with a message for the user if the text is refused; the corpus is then unchanged. */
+  loadText(bytes: Uint8Array<ArrayBuffer>): Promise<Summary> {
+    return this.send(SummarySchema, "load_text", [bytes], [bytes.buffer]);
+  }
+
+  /** Goes back to Shakespeare's corpus, dropping an uploaded text. */
+  useShakespeare(): Promise<Summary> {
+    return this.call(SummarySchema, "use_shakespeare");
   }
 
   summary(): Promise<Summary> {

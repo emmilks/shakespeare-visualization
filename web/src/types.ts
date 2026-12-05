@@ -18,13 +18,21 @@ export const WorkInfoSchema = z.object({
   short: z.string(),
   genre: GenreSchema,
   year: z.nullable(z.number()),
-  kind: z.enum(["play", "sonnets", "poem"]),
+  /** "book": an uploaded text (the generic profile), one work in sections. */
+  kind: z.enum(["play", "sonnets", "poem", "book"]),
   tokens: perMode(z.number()),
 });
 export type WorkInfo = z.infer<typeof WorkInfoSchema>;
 
+/** How the corpus was read: Shakespeare's plays and poems, or any text in sections. */
+export const ProfileSchema = z.enum(["shakespeare", "generic"]);
+export type Profile = z.infer<typeof ProfileSchema>;
+
 export const SummarySchema = z.object({
+  profile: ProfileSchema,
   edition: z.string(),
+  /** What segmentation noticed, e.g. overlong words skipped in an upload. */
+  warnings: z.array(z.string()),
   tokens: perMode(z.number()),
   vocab_size: perMode(z.number()),
   works: z.array(WorkInfoSchema),
