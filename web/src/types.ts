@@ -22,6 +22,8 @@ export const WorkInfoSchema = z.object({
   kind: z.enum(["play", "sonnets", "poem", "book"]),
   /** Who wrote it, when known (a book's Gutenberg `Author:` line). From the file: show it only as text. */
   author: z.nullable(z.string()),
+  /** Who translated it, when known (a book's Gutenberg `Translator:` line). Shown only as text. */
+  translator: z.nullable(z.string()),
   tokens: perMode(z.number()),
 });
 export type WorkInfo = z.infer<typeof WorkInfoSchema>;

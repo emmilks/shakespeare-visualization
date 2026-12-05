@@ -5,6 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 // that must be refused or shown only as text.
 
 const FRANKENSTEIN = new URL("../../data/raw/pg84.txt", import.meta.url);
+const ILIAD = new URL("../../data/raw/pg2199.txt", import.meta.url);
 
 /** Chooses a file named `name` holding `content` in "Open a text…". */
 async function open(page: Page, name: string, content: string | Buffer) {
@@ -81,6 +82,17 @@ test("names Frankenstein's author and its most frequent words before a search", 
   await expect(top.first()).toHaveAttribute("title", "man: 131 occurrences, 17.5 per 10,000 words");
   await top.nth(1).getByRole("button").click();
   await expect(page.locator("#info")).toContainText("life · 115 occurrences");
+  expect(errors).toEqual([]);
+});
+
+test("credits the Iliad's author and translator", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/?w=");
+  await open(page, "pg2199.txt", readFileSync(ILIAD));
+  await expect(page.locator("#corpus-status")).toHaveText(
+    /^Exploring “The Iliad” by Homer, translated by Samuel Butler \(pg2199\.txt\): 153,235 words, /,
+  );
+  await expect(page.locator("#info")).toContainText("· The Iliad by Homer, translated by Samuel Butler (spoken text).");
   expect(errors).toEqual([]);
 });
 

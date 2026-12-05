@@ -117,6 +117,7 @@ describe("worksByRate", () => {
       year: 1600,
       kind: "play",
       author: null,
+      translator: null,
       tokens: [1, 1],
     });
     const works = [0, 1, 2, 3].map(work);
@@ -141,6 +142,7 @@ describe("uploadLine", () => {
     year: null,
     kind: "book",
     author: null,
+    translator: null,
     tokens: [75_012, 75_012],
   });
   const opened = (profile: Summary["profile"], works: WorkInfo[], warnings: string[] = []): Summary => ({
@@ -179,6 +181,18 @@ describe("uploadLine", () => {
     const mixed = opened("generic", [tale, { ...tale, author: "Homer" }]);
     expect(text(corpusLine(mixed, false))).toContain("· 2 works (spoken text)");
     expect(text(corpusLine(opened("generic", [{ ...tale, author: null }]), false))).toContain("· Frankenstein (spoken");
+  });
+
+  it("credits the translator, with or without the author", () => {
+    const iliad = { ...work("The Iliad"), author: "Homer", translator: "Samuel <b>Butler</b>" };
+    expect(uploadLine(opened("generic", [iliad]), "pg2199.txt")).toMatch(
+      /^Exploring “The Iliad” by Homer, translated by Samuel <b>Butler<\/b> \(pg2199\.txt\): /,
+    );
+    expect(text(corpusLine(opened("generic", [iliad]), false))).toContain(
+      "· The Iliad by Homer, translated by Samuel <b>Butler</b> (spoken text).",
+    );
+    const anonymous = opened("generic", [{ ...iliad, author: null }]);
+    expect(text(corpusLine(anonymous, false))).toContain("· The Iliad translated by Samuel <b>Butler</b> (spoken");
   });
 
   it("says when a file was read as Shakespeare, and names it by its file when it holds several works", () => {

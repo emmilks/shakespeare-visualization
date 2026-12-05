@@ -14,6 +14,7 @@ export function summary(): Summary {
     year: i === 2 ? null : 1590 + i,
     kind: i === 1 ? "sonnets" : "play",
     author: "William Shakespeare",
+    translator: null,
     tokens: [10_000 + i, 11_000 + i],
   }));
   return {

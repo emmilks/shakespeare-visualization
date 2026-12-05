@@ -52,22 +52,30 @@ export function notFoundLine(s: NotFound, stage: boolean, targetPrefix: string):
   return `<b>“${esc(s.query)}”</b> is not in the corpus (${mode})${stageOnly}.${suggest}${prefix}`;
 }
 
-/** The author all the works share, if it is known. */
-export function commonAuthor(works: Summary["works"]): string | null {
-  const first = works[0]?.author;
-  return first && works.every((w) => w.author === first) ? first : null;
+type Works = Summary["works"];
+
+/** The value of `field` all the works share, if it is known. */
+function shared(works: Works, field: "author" | "translator"): string | null {
+  const first = works[0]?.[field];
+  return first && works.every((w) => w[field] === first) ? first : null;
+}
+
+/** " by Homer, translated by Samuel Butler", " by William Shakespeare", or "" when neither is known. Plain text. */
+export function credit(works: Works): string {
+  const [author, translator] = [shared(works, "author"), shared(works, "translator")];
+  const by = author ? ` by ${author}` : "";
+  return translator ? `${by}${by ? "," : ""} translated by ${translator}` : by;
 }
 
 /** The status line for an opened file: its title, author, size and anything segmentation noticed. Plain text. */
 export function uploadLine(s: Summary, fileName: string): string {
-  const author = commonAuthor(s.works);
-  const title = `${s.works.length === 1 ? s.works[0].title : fileName}”${author ? ` by ${author}` : ""}`;
+  const title = `${s.works.length === 1 ? s.works[0].title : fileName}”${credit(s.works)}`;
   const words = `${plural(s.tokens[0], "word")}, ${fmt(s.vocab_size[0])} distinct`;
   const shakespeare = s.profile === "shakespeare" ? " Read as Shakespeare: acts, scenes and speakers." : "";
   return [`Exploring “${title} (${fileName}): ${words}.${shakespeare}`, ...s.warnings].join(" ");
 }
 
-/** The line shown when nothing is searched: corpus totals, and the author when known. */
+/** The line shown when nothing is searched: corpus totals, and the author and translator when known. */
 export function corpusLine(summary: Summary | null, stage: boolean): string {
   const mode = stage ? "all text" : "spoken text";
   if (!summary) return `Type a word or prefix, or click a branch.`;
@@ -75,9 +83,8 @@ export function corpusLine(summary: Summary | null, stage: boolean): string {
   return `${fmt(summary.tokens[m])} words · ${fmt(summary.vocab_size[m])} distinct · ${worksPhrase(summary.works)} (${mode}). Type a word or prefix, or click a branch.`;
 }
 
-/** "44 works by William Shakespeare", or one text by its short title: "<i>Frankenstein</i> by Mary Shelley". */
-function worksPhrase(works: Summary["works"]): string {
-  const author = commonAuthor(works);
+/** "44 works by William Shakespeare", or one text by its short title: "<i>The Iliad</i> by Homer, translated by …". */
+function worksPhrase(works: Works): string {
   const what = works.length === 1 ? `<i>${esc(works[0].short)}</i>` : `${works.length} works`;
-  return `${what}${author ? ` by ${esc(author)}` : ""}`;
+  return `${what}${esc(credit(works))}`;
 }
