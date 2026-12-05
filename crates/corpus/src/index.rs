@@ -4,6 +4,7 @@
 
 use crate::corpus::Corpus;
 use crate::ids::to_u32;
+use crate::sections::Sections;
 use crate::segment::{Chunk, Kind, Work};
 use crate::trie::Trie;
 use crate::works::{Genre, WorkKind};
@@ -49,6 +50,8 @@ pub struct Index {
     pub genre_totals: [[u64; 5]; 2],
     /// Spoken (Text) tokens per speaker.
     pub speaker_totals: Vec<u64>,
+    /// Sections of a text read with the generic profile; empty for Shakespeare.
+    pub sections: Sections,
     pub trie: Trie,
 }
 
@@ -59,6 +62,7 @@ impl Index {
         let genre_totals = genre_totals(&corpus.seg.works, &t.work_totals);
         let [r0, r1] = [Ranking::of(&t.counts[0]), Ranking::of(&t.counts[1])];
         let trie = Trie::build(&corpus.vocab, &t.counts);
+        let sections = Sections::of(&corpus, &token_kind);
         Index {
             corpus,
             token_kind,
@@ -72,6 +76,7 @@ impl Index {
             work_totals: t.work_totals,
             genre_totals,
             speaker_totals: t.speaker_totals,
+            sections,
             trie,
         }
     }
@@ -97,6 +102,19 @@ impl Index {
     /// Plays only: works whose kind is Play.
     pub fn is_play(&self, work: usize) -> bool {
         self.corpus.seg.works[work].kind == WorkKind::Play
+    }
+
+    /// Works the position histogram covers: plays, and books (a text read with the generic profile).
+    pub fn has_positions(&self, work: usize) -> bool {
+        matches!(self.corpus.seg.works[work].kind, WorkKind::Play | WorkKind::Book)
+    }
+
+    /// The token range positions within work `work` are measured on: a play's whole range, a book's counted text.
+    pub fn position_range(&self, work: usize) -> (u32, u32) {
+        match self.corpus.seg.works[work].kind {
+            WorkKind::Book => self.sections.span,
+            _ => self.work_ranges[work],
+        }
     }
 
     /// The rank–frequency curve sampled at roughly log-spaced ranks, for a Zipf plot.

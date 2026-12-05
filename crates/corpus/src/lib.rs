@@ -17,6 +17,7 @@ pub mod input;
 pub mod json;
 pub mod normalize;
 pub mod profile;
+pub mod sections;
 pub mod segment;
 pub mod stats;
 pub mod tokenize;

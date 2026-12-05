@@ -13,7 +13,7 @@ use crate::trie::NodeId;
 use crate::works::Genre;
 use serde::Serialize;
 
-/// Bins in the position-within-play histogram.
+/// Bins in the position histogram (within a play, or within a book).
 pub const POSITION_BINS: usize = 20;
 /// Tokens on each side considered for collocates.
 pub const WINDOW: usize = 4;
@@ -134,6 +134,20 @@ pub struct WorkCount {
     pub per_10k: f64,
 }
 
+/// A word's count in one section of a text read with the generic profile.
+#[derive(Clone, Debug, Serialize)]
+pub struct SectionCount {
+    /// Section number, in reading order from 1.
+    pub section: u32,
+    /// Its heading as in the text (`CHAPTER 1.`), or `Part N`.
+    pub name: String,
+    pub count: u64,
+    /// Counted tokens in the section.
+    pub tokens: u64,
+    #[serde(serialize_with = "json::num")]
+    pub per_10k: f64,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct GenreCount {
     pub genre: &'static str,
@@ -203,6 +217,8 @@ pub struct Stats {
     pub words: Vec<(String, u64)>,
     pub by_work: Vec<WorkCount>,
     pub by_genre: Vec<GenreCount>,
+    /// Per section with counted tokens, in reading order; empty for Shakespeare.
+    pub by_section: Vec<SectionCount>,
     pub works_containing: u32,
     /// Gries' deviation of proportions across works: 0 = spread exactly like
     /// the corpus, 1 = all in one tiny work.
@@ -215,7 +231,7 @@ pub struct Stats {
     pub collocates: Vec<Collocate>,
     /// Collocates including function words.
     pub collocates_all: Vec<Collocate>,
-    /// Occurrences in plays by position within the play (start → end).
+    /// Occurrences in plays and books by position within the work (start → end).
     pub position_histogram: Vec<u64>,
     pub trie: TrieFacts,
     pub first: Option<Location>,
@@ -267,6 +283,7 @@ pub fn compute(ix: &Index, q: &Query, include_stage: bool) -> Stats {
         words: prefix_words(ix, q, m),
         by_work: by_work(ix, &occ.per_work, m),
         by_genre: by_genre(ix, &occ.per_work, m),
+        by_section: by_section(ix, &occ.per_section, m),
         works_containing,
         dispersion_dp: dispersion(ix, &occ.per_work, m),
         top_speakers,
@@ -282,9 +299,10 @@ pub fn compute(ix: &Index, q: &Query, include_stage: bool) -> Stats {
     }
 }
 
-/// Where the occurrences are: per work, per speaker (spoken text only), and by position within plays.
+/// Where the occurrences are: per work, per section, per speaker (spoken text only), and by position within works.
 struct Occurrences {
     per_work: Vec<u64>,
+    per_section: Vec<u64>,
     per_speaker: HashMap<u32, u64>,
     histogram: Vec<u64>,
 }
@@ -294,6 +312,7 @@ impl Occurrences {
         let seg = &ix.corpus.seg;
         let mut o = Occurrences {
             per_work: vec![0; seg.works.len()],
+            per_section: vec![0; ix.sections.len()],
             per_speaker: HashMap::new(),
             histogram: vec![0; POSITION_BINS],
         };
@@ -308,19 +327,22 @@ impl Occurrences {
         let chunk = &ix.corpus.seg.chunks[ix.corpus.token_chunk[t as usize] as usize];
         let w = chunk.work as usize;
         self.per_work[w] += 1;
+        if let Some(c) = self.per_section.get_mut(chunk.scene as usize) {
+            *c += 1;
+        }
         if let (Kind::Text, Some(sp)) = (ix.token_kind[t as usize], chunk.speaker) {
             *self.per_speaker.entry(sp).or_default() += 1;
         }
-        if ix.is_play(w) {
+        if ix.has_positions(w) {
             self.histogram[position_bin(ix, w, t)] += 1;
         }
     }
 }
 
-/// Which of the [`POSITION_BINS`] equal parts of play `w` token `t` falls in.
+/// Which of the [`POSITION_BINS`] equal parts of work `w` token `t` falls in.
 fn position_bin(ix: &Index, w: usize, t: u32) -> usize {
-    let (start, end) = ix.work_ranges[w];
-    let frac = f64::from(t - start) / f64::from((end - start).max(1));
+    let (start, end) = ix.position_range(w);
+    let frac = f64::from(t.saturating_sub(start)) / f64::from(end.saturating_sub(start).max(1));
     ((frac * POSITION_BINS as f64) as usize).min(POSITION_BINS - 1)
 }
 
@@ -339,6 +361,18 @@ fn by_work(ix: &Index, per_work: &[u64], m: usize) -> Vec<WorkCount> {
         WorkCount { work: to_u16(w), count, tokens, per_10k: rate(count, tokens, 10_000.0) }
     };
     per_work.iter().enumerate().map(row).collect()
+}
+
+/// Sections with counted tokens, in reading order.
+fn by_section(ix: &Index, per_section: &[u64], m: usize) -> Vec<SectionCount> {
+    let row = |(i, &count): (usize, &u64)| {
+        let tokens = ix.sections.totals[m][i];
+        let name = ix.sections.names[i].clone();
+        // There are no more sections than lines, and line numbers are u32.
+        let section = to_u32(i);
+        (tokens > 0).then(|| SectionCount { section, name, count, tokens, per_10k: rate(count, tokens, 10_000.0) })
+    };
+    per_section.iter().enumerate().filter_map(row).collect()
 }
 
 fn by_genre(ix: &Index, per_work: &[u64], m: usize) -> Vec<GenreCount> {

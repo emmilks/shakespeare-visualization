@@ -5,7 +5,8 @@
 
 use std::path::PathBuf;
 
-use corpus::{build_checked, segment, Corpus, Kind, Profile, Segmented};
+use corpus::stats::{self, Resolved};
+use corpus::{build_checked, segment, Corpus, Index, Kind, Profile, Segmented};
 
 /// `data/raw/pgN.txt`, if it has been downloaded.
 fn raw(ebook: u32) -> Option<Vec<u8>> {
@@ -78,6 +79,16 @@ fn frankenstein_has_4_letters_and_24_chapters() {
     assert_eq!((parts[0], parts[4], parts[27]), ("Letter 1", "Chapter 1", "Chapter 24"));
     assert_eq!(counted_words(&c), 75_012);
     assert_eq!([count(&c, "monster"), count(&c, "elizabeth"), count(&c, "clerval")], [31, 88, 59]);
+
+    // The dashboard's "By section": every letter and chapter, named by its heading, adding up to the word's count.
+    let ix = Index::new(c);
+    let Resolved::Found(q) = stats::resolve(&ix, "monster", false) else { panic!("monster is a word") };
+    let s = stats::compute(&ix, &q, false);
+    let names: Vec<&str> = s.by_section.iter().map(|r| r.name.as_str()).collect();
+    assert_eq!((names.len(), names[0], names[4], names[27]), (28, "Letter 1", "Chapter 1", "Chapter 24"));
+    assert_eq!(s.by_section.iter().map(|r| r.tokens).sum::<u64>(), 75_012);
+    assert_eq!(s.by_section.iter().map(|r| r.count).sum::<u64>(), 31);
+    assert_eq!(s.position_histogram.iter().sum::<u64>(), 31);
 }
 
 /// A work's pieces as (kind, act, scene, speaker, text), comparable across files: not its front matter, nor
