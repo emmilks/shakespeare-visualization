@@ -5,14 +5,13 @@
 
 import { z } from "zod/mini";
 import init, { Explorer } from "./wasm/shakespeare_wasm.js";
+import { MAX_UPLOAD_BYTES } from "./upload";
 
 const id = z.number();
 const query = z.string();
 const stage = z.boolean();
 const size = z.number();
 
-/** Largest upload, as in `corpus::input::MAX_BYTES`. */
-const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const upload = z.instanceof(Uint8Array).check(z.refine((b) => b.length <= MAX_UPLOAD_BYTES, "the file is over 15 MB"));
 
 /** Each method with the arguments the Explorer takes, in order. */
