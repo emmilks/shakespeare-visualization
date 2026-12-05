@@ -78,9 +78,9 @@ test("names Frankenstein's author and its most frequent words before a search", 
       "Type a word or prefix, or click a branch.",
   );
   await expect(top).toHaveCount(5);
-  await expect(top.first()).toHaveAttribute("title", "one: 206 occurrences, 27.5 per 10,000 words");
+  await expect(top.first()).toHaveAttribute("title", "man: 131 occurrences, 17.5 per 10,000 words");
   await top.nth(1).getByRole("button").click();
-  await expect(page.locator("#info")).toContainText("before · 146 occurrences");
+  await expect(page.locator("#info")).toContainText("life · 115 occurrences");
   expect(errors).toEqual([]);
 });
 

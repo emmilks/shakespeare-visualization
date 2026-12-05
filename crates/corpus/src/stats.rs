@@ -20,8 +20,9 @@ pub const WINDOW: usize = 4;
 /// Speakers need this many spoken words to appear in the by-rate ranking.
 pub const MIN_SPEAKER_WORDS: u64 = 1000;
 
-/// Function words (Early Modern English included) left out of the main
-/// collocate list, which otherwise fills up with "i", "my", "the".
+/// Function words left out of the main collocate list, which otherwise fills up
+/// with "i", "my", "the", and of the corpus's most frequent words: Early Modern
+/// English first, then modern English for other texts (from "also").
 pub const STOPWORDS: &[&str] = &[
     "a", "about", "after", "again", "against", "all", "am", "an", "and", "any", "are", "art", "as", "at", "be", "been",
     "being", "but", "by", "can", "could", "did", "didst", "do", "does", "doth", "dost", "for", "from", "had", "hadst",
@@ -32,6 +33,15 @@ pub const STOPWORDS: &[&str] = &[
     "thy", "thine", "thyself", "to", "too", "up", "upon", "us", "very", "was", "we", "were", "what", "when", "where",
     "which", "while", "who", "whom", "why", "will", "wilt", "with", "would", "ye", "yet", "you", "your", "yours",
     "'tis", "i'll", "i'm", "th'", "o'", "i'", "an't", "'em", "ay", "nay", "sir", "come", "go", "make", "well", "good",
+    "also", "another", "among", "around", "because", "before", "behind", "below", "beneath", "between", "beyond",
+    "both", "cannot", "can't", "couldn't", "didn't", "doesn't", "don't", "during", "each", "either", "else", "ere",
+    "even", "ever", "every", "few", "further", "having", "himself", "herself", "however", "i'd", "i've", "itself",
+    "just", "many", "neither", "none", "off", "once", "one", "only", "onto", "other", "others", "ought", "over", "own",
+    "perhaps", "quite", "rather", "same", "several", "since", "still", "though", "through", "till", "toward",
+    "towards", "under", "unless", "until", "whether", "whose", "within", "without", "yourself", "won't", "wouldn't",
+    "isn't", "wasn't", "weren't", "hasn't", "haven't", "hadn't", "you're", "you've", "you'll", "he's", "she's",
+    "that's", "there's", "we're", "they're", "we've", "they've", "we'll", "they'll", "down", "out", "although",
+    "across",
 ];
 
 // ---------------------------------------------------------------------------
