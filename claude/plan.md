@@ -30,13 +30,13 @@ included) and by hand (`workflow_dispatch`). Jobs run in parallel:
 
 - **lint** (Ubuntu): clippy (native and wasm32), then `npm run build:wasm` (type-aware ESLint needs the generated
   bindings), then `npm run lint` (ESLint, html-validate, Biome, markdownlint, actionlint). No corpus needed.
-- **test** (Ubuntu and Windows): downloads the pinned modern Gutenberg text, checks its SHA-256 (cached by hash), builds
-  `corpus.bin`
-  with `ingest -- --input data/raw/pg100.txt --no-dump`, then runs `test:rust` (cargo + wasm-pack), `build:wasm`,
-  Vitest, the CRAP analysis (Ubuntu only; cargo-llvm-cov and crap4rs 0.6.2 via `taiki-e/install-action`; it needs
-  `corpus.bin` because the real-corpus tests count toward Rust coverage), `npm run build` and Playwright (Chrome on
-  Ubuntu, Edge on Windows like the dev machine). The Playwright report is uploaded as an artifact when a test job
-  fails. `fail-fast` is off, so one OS failing doesn't hide the other.
+- **test** (Ubuntu, Windows and macOS): downloads the pinned modern Gutenberg text, checks its SHA-256 (cached by hash),
+  builds `corpus.bin` with `ingest -- --input data/raw/pg100.txt --no-dump`, then runs `test:rust` (cargo + wasm-pack),
+  `build:wasm`, Vitest, the CRAP analysis (Ubuntu only; cargo-llvm-cov and crap4rs 0.6.2 via `taiki-e/install-action`;
+  it needs `corpus.bin` because the real-corpus tests count toward Rust coverage), `npm run build` and Playwright
+  (Chrome on Ubuntu and macOS, Edge on Windows like the dev machine). The Playwright report is uploaded as an artifact
+  when a test job fails. `fail-fast` is off, so one OS failing doesn't hide the others. macOS was added at the user's
+  request (2026-12-05); the repo is private, so its runner minutes count 10× against the Actions quota.
 
 `.github/workflows/audit.yml` reports security advisories (`npm audit` on `web/package-lock.json`, `cargo audit` on
 `Cargo.lock`) on pull requests, pushes to `main`, weekly (Mondays) and by hand. It never fails: findings become
