@@ -1,5 +1,6 @@
 # CI: the same checks as `npm run check` (see "Change process" in claude/plan.md),
-# split into a lint job and a test job (Ubuntu and Windows) that run in parallel.
+# split into a lint job and a test job (Ubuntu and Windows; macOS too on pushes to main and manual runs) that run in
+# parallel.
 name: CI
 
 on:
@@ -86,12 +87,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Playwright browser: the runner's Chrome on Ubuntu, Edge on Windows (as on the dev machine).
-          - os: ubuntu-latest
-            browser: chrome
-          - os: windows-latest
-            browser: msedge
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS minutes count 10x against a private repo's Actions quota, so pull requests skip macOS; it runs on
+        # pushes to main (every merge) and on manual runs. Excluding '' leaves the matrix as it is.
+        exclude:
+          - os: ${{ github.event_name == 'pull_request' && 'macos-latest' || '' }}
     defaults:
       run:
         shell: bash
@@ -134,7 +134,14 @@ jobs:
 
       - name: Check the text's hash
         working-directory: .
-        run: echo "$CORPUS_SHA256  data/raw/pg100.txt" | sha256sum --check
+        # Compares the hash itself: macOS's BSD sha256sum has no --check (only -c, which reads differently).
+        run: |
+          actual=$(sha256sum data/raw/pg100.txt | cut -d ' ' -f 1)
+          if [ "$actual" != "$CORPUS_SHA256" ]; then
+            echo "::error::data/raw/pg100.txt has SHA-256 $actual, expected $CORPUS_SHA256"
+            exit 1
+          fi
+          echo "data/raw/pg100.txt: OK"
 
       - name: Build corpus.bin
         working-directory: .
@@ -168,7 +175,7 @@ jobs:
         run: npm test
 
       # CRAP (complexity × missing coverage) must be below 6 for every function. Scores
-      # are the same on both systems, so one run is enough. It needs corpus.bin: the
+      # are the same on every system, so one run is enough. It needs corpus.bin: the
       # real-corpus tests count toward the Rust coverage.
       - name: Install the CRAP tools
         if: matrix.os == 'ubuntu-latest'
@@ -185,7 +192,8 @@ jobs:
 
       - name: Playwright smoke test
         env:
-          PW_CHANNEL: ${{ matrix.browser }}
+          # The runner's Chrome on Ubuntu and macOS, Edge on Windows (as on the dev machine).
+          PW_CHANNEL: ${{ matrix.os == 'windows-latest' && 'msedge' || 'chrome' }}
         run: npm run test:e2e
 
       - name: Upload the Playwright report
