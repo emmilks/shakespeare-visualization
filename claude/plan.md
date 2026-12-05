@@ -18,7 +18,7 @@ idea of generalizing to other texts.
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 130 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
+repo root. Current test counts: 136 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -127,7 +127,9 @@ Things to know:
   recorded in `corpus.bin` (format version 3); outputs otherwise unchanged. Step 2 done: the generic profile
   (`generic.rs`); on the real texts it finds the Iliad's and the Odyssey's 24 books and Frankenstein's 4 letters and
   24 chapters with no warnings (153,235 / 117,692 / 75,012 counted words; the Odyssey's prefaces and footnotes are
-  not counted). 130 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright tests.
+  not counted). Then, at the user's request: no limit on the number of sections (`u32`, format version 4), and
+  Shakespeare is recognized in any form (`Profile::segment_any`, below). 136 Rust (incl. 27 for `ingest`), 6 WASM,
+  78 Vitest, 2 Playwright tests.
 - Next: the remaining steps of "Generalizing to any text"; then see "Later" (deploy job when going public).
 
 ## Generalizing to any text
@@ -147,13 +149,21 @@ Steps, one commit each:
    `book`; sections are numbered in reading order in `Chunk::scene` (a `u32` since format version 4, so there
    is no limit), and each section's heading chunk names it. Front matter (before the first section) and back matter
    (`FOOTNOTES`, `NOTES`, `INDEX`… after the last) are not counted, nor are `[Illustration]` lines.
+   - Shakespeare must work whatever form it comes in (user, 2026-12-04). `Profile::segment_any` (`Corpus::build_any`)
+     picks the profile: Shakespeare when the Shakespeare profile finds works and the text is Shakespeare's (the
+     Gutenberg header's `Author:`, the 1994 notices, or a play from the works table with at least three speakers,
+     or the Sonnets with at least 100 numbered sonnets); otherwise generic. The Shakespeare profile also reads a
+     single play's file (only the play's own contents list): Gutenberg's Hamlet (#1524) segments exactly like Hamlet
+     in the complete works. Checked on both complete editions, Hamlet and the Sonnets (#1041) with and without
+     their header (all Shakespeare), and the Iliad, Odyssey, Frankenstein, plain and empty text (all generic).
 3. Input checks and limits with typed errors: valid UTF-8, no NUL or other control bytes, at most 15 MB, lines of at
    most 100k characters, caps on tokens and distinct words; BOMs, zero-width characters and bidi overrides removed.
    Hostile-input tests (renamed binaries, zip, PDF, script tags, huge lines, deep combining marks) and a fuzz-style
    test.
 4. `ingest --text iliad|odyssey|frankenstein` with pinned hashes, in CI too; real-text tests (24 books each for Homer;
-   Frankenstein's letters and chapters; no warnings; spot counts).
-5. WASM `Explorer::from_text` with the limits; the worker checks its messages with Zod.
+   Frankenstein's letters and chapters; no warnings; spot counts). Also pin Hamlet (#1524) and the Sonnets (#1041)
+   and test that `segment_any` reads every pinned Shakespeare file with the Shakespeare profile.
+5. WASM `Explorer::from_text` (through `Corpus::build_any`) with the limits; the worker checks its messages with Zod.
 6. The upload button: `.txt` only, `File.size` checked first, the first bytes sniffed, fatal `TextDecoder`; errors
    shown as text; "Back to Shakespeare". Vitest and Playwright tests with a good and a malicious file.
 7. Dashboard panels per profile: "By section" and "Position in the text" instead of speakers, position in the play

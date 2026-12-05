@@ -27,7 +27,15 @@ impl Corpus {
 
     /// Segments `raw` with `profile` and tokenizes it.
     pub fn build_with(profile: Profile, raw: &str) -> Corpus {
-        let seg = profile.segment(raw);
+        Corpus::tokenized(profile.segment(raw))
+    }
+
+    /// Segments `raw` with the profile that fits it ([`Profile::segment_any`]) and tokenizes it.
+    pub fn build_any(raw: &str) -> Corpus {
+        Corpus::tokenized(Profile::segment_any(raw))
+    }
+
+    fn tokenized(seg: Segmented) -> Corpus {
         let mut vocab = Vec::new();
         let mut word_ids: HashMap<String, u32> = HashMap::new();
         let mut tokens = Vec::new();
