@@ -171,6 +171,29 @@ fn not_found_suggests_and_explains() {
 }
 
 #[test]
+fn top_words_are_the_most_frequent_in_each_mode() {
+    for ix in indexes() {
+        for m in 0..2 {
+            let top = stats::top_words(&ix, m, stats::TOP_WORDS);
+            assert_eq!(top.len(), 5);
+            let ids: Vec<usize> = top.iter().map(|t| ix.corpus.word_ids[&t.word] as usize).collect();
+            for (t, &id) in top.iter().zip(&ids) {
+                assert_eq!(t.count, ix.counts[m][id]);
+                assert!((t.per_10k - t.count as f64 * 10_000.0 / ix.totals[m] as f64).abs() < 1e-9);
+            }
+            assert!(top.windows(2).all(|p| p[0].count >= p[1].count));
+            let others = (0..ix.counts[m].len()).filter(|w| !ids.contains(w)).map(|w| ix.counts[m][w]);
+            assert!(others.max().unwrap_or(0) <= top[4].count);
+        }
+    }
+    // Ties keep the order the words first appear in; asking for more than there are gives them all.
+    let ix = Index::new(Corpus::build_any("Bees and ants. Ants and bees, then cats."));
+    let words: Vec<(String, u64)> = stats::top_words(&ix, 0, 10).into_iter().map(|t| (t.word, t.count)).collect();
+    let expected = [("bees", 2), ("and", 2), ("ants", 2), ("then", 1), ("cats", 1)];
+    assert_eq!(words, expected.map(|(w, c)| (w.to_string(), c)));
+}
+
+#[test]
 fn stats_survive_corpus_bin() {
     for ix in indexes() {
         let back = Index::from_bytes(&ix.corpus.to_bytes()).unwrap();

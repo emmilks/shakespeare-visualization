@@ -690,8 +690,34 @@ struct WorkInfo<'a> {
     tokens: [u64; 2],
 }
 
-/// The corpus overview: profile, edition, warnings (e.g. skipped words in an upload), totals per mode, works and
-/// Zipf curve samples.
+/// One of the corpus's most frequent words.
+#[derive(Clone, Debug, Serialize)]
+pub struct TopWord {
+    pub word: String,
+    pub count: u64,
+    /// Occurrences per 10,000 counted words.
+    #[serde(serialize_with = "json::num")]
+    pub per_10k: f64,
+}
+
+/// Words shown in the overview's most-frequent list.
+pub const TOP_WORDS: usize = 5;
+
+/// The `n` most frequent words counted in mode `m`, most frequent first (ties: first seen first).
+pub fn top_words(ix: &Index, m: usize, n: usize) -> Vec<TopWord> {
+    let counts = &ix.counts[m];
+    let mut order: Vec<usize> = (0..counts.len()).filter(|&w| counts[w] > 0).collect();
+    order.sort_by(|&a, &b| counts[b].cmp(&counts[a]).then(a.cmp(&b)));
+    let row = |w: usize| TopWord {
+        word: ix.corpus.vocab[w].clone(),
+        count: counts[w],
+        per_10k: rate(counts[w], ix.totals[m], 10_000.0),
+    };
+    order.into_iter().take(n).map(row).collect()
+}
+
+/// The corpus overview: profile, edition, warnings (e.g. skipped words in an upload), totals per mode, works, the
+/// most frequent words and Zipf curve samples.
 #[derive(Serialize)]
 struct Summary<'a> {
     profile: Profile,
@@ -700,6 +726,8 @@ struct Summary<'a> {
     tokens: [u64; 2],
     vocab_size: [u32; 2],
     works: Vec<WorkInfo<'a>>,
+    /// The [`TOP_WORDS`] most frequent words per mode.
+    top_words: [Vec<TopWord>; 2],
     zipf: [Vec<(u32, u64)>; 2],
 }
 
@@ -728,6 +756,7 @@ pub fn corpus_summary(ix: &Index) -> String {
         tokens: ix.totals,
         vocab_size: ix.vocab_size,
         works,
+        top_words: [top_words(ix, 0, TOP_WORDS), top_words(ix, 1, TOP_WORDS)],
         zipf: [ix.zipf_curve(0, 60), ix.zipf_curve(1, 60)],
     })
 }
