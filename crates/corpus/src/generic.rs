@@ -81,6 +81,7 @@ pub fn segment_generic(raw: &str) -> Segmented {
         year: None,
         kind: WorkKind::Book,
         author: header_field(raw, "Author:"),
+        translator: header_field(raw, "Translator:"),
         first_line: 0,
         body_line: to_u32(body),
         end_line: to_u32(lines.len()),

@@ -97,6 +97,38 @@ fn the_title_comes_from_the_header_or_the_first_line() {
 }
 
 #[test]
+fn the_translator_comes_from_the_header_when_there_is_one() {
+    let translator = |text: &str| seg(text).works[0].translator.clone();
+    let header = "Title: The Iliad
+Author: Homer
+Translator: Samuel Butler
+
+*** START OF X ***
+Text.
+";
+    assert_eq!(translator(header).as_deref(), Some("Samuel Butler"));
+    assert_eq!(
+        translator(
+            "Title: Frankenstein
+Author: Mary Shelley
+
+*** START OF X ***
+Text.
+"
+        ),
+        None
+    );
+    assert_eq!(
+        translator(
+            "*** START OF X ***
+Translator: Not the header
+"
+        ),
+        None
+    );
+}
+
+#[test]
 fn the_author_comes_from_the_header_when_there_is_one() {
     let author = |text: &str| seg(text).works[0].author.clone();
     let header = "Title: The Iliad

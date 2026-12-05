@@ -113,6 +113,8 @@ pub struct Work {
     pub kind: WorkKind,
     /// Who wrote it, when known: Shakespeare for his works, a book's Gutenberg `Author:` line.
     pub author: Option<String>,
+    /// Who translated it, when known: a book's Gutenberg `Translator:` line.
+    pub translator: Option<String>,
     /// Line index (into [`Segmented::lines`]) where the work starts.
     pub first_line: u32,
     /// Line index where the counted body starts (after front matter).
@@ -267,6 +269,7 @@ fn new_work(lines: &[String], ws: &WorkStart, end: usize, id: u16, warnings: &mu
         year: meta.map(|m| m.year),
         kind: meta.map_or_else(guess, |m| m.kind),
         author: Some(works::SHAKESPEARE.to_string()),
+        translator: None,
         first_line: to_u32(ws.first_line),
         body_line: to_u32(ws.title_line) + 1,
         end_line: to_u32(end),

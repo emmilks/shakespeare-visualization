@@ -92,6 +92,16 @@ fn frankenstein_has_4_letters_and_24_chapters() {
 }
 
 #[test]
+fn butlers_translations_name_their_translator() {
+    for (ebook, translator) in [(2199, Some("Samuel Butler")), (1727, Some("Samuel Butler")), (84, None), (1524, None)]
+    {
+        if let Some(c) = build(ebook) {
+            assert!(c.seg.works.iter().all(|w| w.translator.as_deref() == translator), "pg{ebook}");
+        }
+    }
+}
+
+#[test]
 fn every_pinned_text_names_its_author() {
     let author = |ebook| build(ebook).map(|c| c.seg.works.iter().map(|w| w.author.clone()).collect::<Vec<_>>());
     for (ebook, name) in [(2199, "Homer"), (1727, "Homer"), (84, "Mary Wollstonecraft Shelley")] {
