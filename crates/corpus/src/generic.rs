@@ -4,9 +4,12 @@
 //! - Between Gutenberg's `*** START OF` / `*** END OF` markers when they are there.
 //! - A section starts at a line set off by blank lines that names one: `BOOK I.`,
 //!   `Chapter 12`, `Letter 4`, `CANTO III.—The Wood` (a word from [`SECTION_WORDS`] and a
-//!   number). Bare numerals (`IV.`) count only when no such headings exist.
-//! - Before the first section is front matter (title page, contents, prefaces). It is not
-//!   counted, nor are headings.
+//!   number). Bare numerals (`IV.`) count only when no such headings exist. A contents
+//!   list is skipped: its lines are not set off, and when its entries are, the first
+//!   heading appearing again marks where the text really starts.
+//! - Before the first section is front matter (title page, contents, prefaces); from a
+//!   set-off `FOOTNOTES`, `NOTES`, `INDEX`… after the last section on is back matter.
+//!   Neither is counted, nor are headings and `[Illustration]` lines.
 //! - Without headings, the text is one section.
 //!
 //! Sections are numbered in reading order in `Chunk::scene` (Frankenstein's letters
@@ -45,6 +48,9 @@ const NUMBER_WORDS: &[&str] = &[
     "twenty",
 ];
 
+/// Headings after the last section that start notes or an index rather than the work.
+const BACK_MATTER: &[&str] = &["footnotes", "endnotes", "notes", "index", "glossary", "appendix"];
+
 /// Longest line read as a heading, in characters.
 const MAX_HEADING_CHARS: usize = 80;
 
@@ -56,7 +62,7 @@ pub fn segment_generic(raw: &str) -> Segmented {
     let lines: Vec<String> = body.lines().map(|l| l.trim_end().to_string()).collect();
     let mut warnings = Vec::new();
     let headings = section_headings(&lines);
-    let back = lines.len();
+    let back = headings.last().map_or(lines.len(), |&last| back_matter(&lines, last));
     let starts = if headings.is_empty() { whole_text(&lines, &mut warnings) } else { headings.clone() };
     let body = headings.first().copied().unwrap_or(0);
     let layout = Sections { starts, headings, body, back };
@@ -93,14 +99,23 @@ struct Sections {
     starts: Vec<usize>,
     /// Section heading lines (empty when the text was split into equal parts).
     headings: Vec<usize>,
-    /// First counted line, and one past the last.
+    /// First counted line, and the first line of the back matter.
     body: usize,
     back: usize,
 }
 
 impl Sections {
     fn chunks(&self, lines: &[String]) -> Vec<Chunk> {
-        lines.iter().enumerate().filter_map(|(i, line)| self.chunk(i, line, self.kind(i))).collect()
+        let mut in_illustration = false;
+        let mut chunks = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            let t = line.trim();
+            in_illustration |= t.starts_with("[Illustration");
+            let kind = if in_illustration { Kind::Heading } else { self.kind(i) };
+            in_illustration &= !t.contains(']');
+            chunks.extend(self.chunk(i, line, kind));
+        }
+        chunks
     }
 
     /// Line `i` as one chunk of `kind`, unless it has no letters or digits.
@@ -141,6 +156,7 @@ fn section_headings(lines: &[String]) -> Vec<usize> {
     let worded: Vec<usize> = set_off.iter().copied().filter(|&i| worded_heading(&lines[i])).collect();
     let found =
         if worded.is_empty() { set_off.into_iter().filter(|&i| numeral_heading(&lines[i])).collect() } else { worded };
+    let found = after_contents(lines, found);
     if found.len() < 2 {
         Vec::new()
     } else {
@@ -170,6 +186,29 @@ fn numbered(rest: &str) -> bool {
 fn numeral_heading(line: &str) -> bool {
     let t = line.trim().trim_end_matches('.');
     t.len() <= 8 && parse_number(t).is_some()
+}
+
+/// Drops a contents list whose entries are set off: when the first heading comes again with little more than
+/// the headings themselves before it (a title line per entry at most), the text starts there.
+fn after_contents(lines: &[String], mut found: Vec<usize>) -> Vec<usize> {
+    let norm = |i: usize| lines[i].trim().trim_end_matches('.').to_uppercase();
+    let first = found.first().map(|&i| norm(i));
+    let Some(again) = found.iter().skip(1).position(|&i| Some(norm(i)) == first) else { return found };
+    let listed = &found[..=again];
+    let other_lines = (listed[0]..found[again + 1]).filter(|&i| !blank(lines, i) && !listed.contains(&i)).count();
+    if other_lines <= listed.len() {
+        found.drain(..=again);
+    }
+    found
+}
+
+/// The first back-matter heading after line `last`, or the end of the text.
+fn back_matter(lines: &[String], last: usize) -> usize {
+    let is_back = |i: usize| {
+        let name = lines[i].trim().trim_end_matches([':', '.']).to_lowercase();
+        set_off(lines, i) && BACK_MATTER.contains(&name.as_str())
+    };
+    (last + 1..lines.len()).find(|&i| is_back(i)).unwrap_or(lines.len())
 }
 
 /// A text without headings is one section.

@@ -1,5 +1,6 @@
 //! The generic profile on small made-up texts laid out like Project Gutenberg books:
-//! the title, sections from headings, and texts without them. The real Iliad, Odyssey and Frankenstein are checked by later tests.
+//! sections from headings, front and back matter, contents lists, and texts without
+//! headings. The real Iliad, Odyssey and Frankenstein are checked by later tests.
 
 use corpus::{Corpus, Kind, Profile, Segmented, WorkKind};
 
@@ -12,6 +13,77 @@ fn of_kind(s: &Segmented, kind: Kind) -> Vec<(u8, &str)> {
     s.chunks.iter().filter(|c| c.kind == kind).map(|c| (c.scene, c.text.as_str())).collect()
 }
 
+/// Like Butler's Odyssey: header, a preface, a contents list, an illustration, books with and
+/// without a period, a prose line starting "Book i.," and footnotes at the end.
+const BOOK: &str = "\
+Title: The Odyssey
+Author: Homer
+Translator: Samuel Butler
+
+*** START OF THE PROJECT GUTENBERG EBOOK THE ODYSSEY ***
+
+[Illustration]
+
+The Odyssey
+
+PREFACE
+
+This translation is intended to supplement a work.
+
+Contents
+ BOOK I.
+ BOOK II.
+
+
+
+BOOK I
+
+Tell me, O muse, of that ingenious hero.
+The story is continued in
+Book i., is continued to the end of Book iv.
+
+[Illustration: Ulysses
+at sea]
+
+BOOK II.—THE ASSEMBLY
+
+Now when the child of morning appeared.[1]
+
+FOOTNOTES:
+
+[1] [ A note by the translator.]
+
+*** END OF THE PROJECT GUTENBERG EBOOK THE ODYSSEY ***
+Licence text.
+";
+
+#[test]
+fn a_book_is_one_work_in_sections() {
+    let s = seg(BOOK);
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    assert_eq!(s.profile, Profile::Generic);
+    assert!(s.speakers.is_empty());
+    let [work] = s.works.as_slice() else { panic!("one work: {:?}", s.works) };
+    assert_eq!((work.title.as_str(), work.short.as_str(), work.kind), ("The Odyssey", "The Odyssey", WorkKind::Book));
+    assert_eq!(
+        of_kind(&s, Kind::Heading)[1..],
+        [(1, "BOOK I"), (1, "[Illustration: Ulysses"), (1, "at sea]"), (2, "BOOK II.—THE ASSEMBLY")]
+    );
+    assert_eq!(
+        of_kind(&s, Kind::Text),
+        [
+            (1, "Tell me, O muse, of that ingenious hero."),
+            (1, "The story is continued in"),
+            (1, "Book i., is continued to the end of Book iv."),
+            (2, "Now when the child of morning appeared.[1]"),
+        ]
+    );
+    let front = of_kind(&s, Kind::FrontMatter);
+    assert!(front.contains(&(0, "PREFACE")) && front.contains(&(0, "BOOK II.")), "{front:?}");
+    assert!(front.contains(&(2, "FOOTNOTES:")) && front.contains(&(2, "[1] [ A note by the translator.]")));
+    assert!(!front.iter().chain(&of_kind(&s, Kind::Text)).any(|(_, t)| t.contains("Licence")));
+}
+
 #[test]
 fn the_title_comes_from_the_header_or_the_first_line() {
     let wrapped =
@@ -22,6 +94,49 @@ fn the_title_comes_from_the_header_or_the_first_line() {
     assert_eq!(seg("").works[0].title, "Untitled text");
     let long = format!("{}\n", "word ".repeat(40));
     assert_eq!(seg(&long).works[0].title.chars().count(), 80);
+}
+
+/// Frankenstein's layout: letters, then chapters, numbered on; the contents entries are set off
+/// by blank lines here, so only the repeat of the first heading tells them from the text.
+const LETTERS: &str = "\
+CONTENTS
+
+Letter 1
+
+Chapter 1
+
+Chapter 2
+
+
+
+Letter 1
+
+You will rejoice to hear.
+
+Chapter 1
+
+I am by birth a Genevese.
+
+Chapter 2
+
+We were brought up together.
+";
+
+#[test]
+fn sections_are_numbered_in_reading_order_after_a_spaced_contents_list() {
+    let s = seg(LETTERS);
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    assert_eq!(of_kind(&s, Kind::Heading), [(1, "Letter 1"), (2, "Chapter 1"), (3, "Chapter 2")]);
+    assert_eq!(of_kind(&s, Kind::Text).iter().map(|&(n, _)| n).collect::<Vec<_>>(), [1, 2, 3]);
+    assert_eq!(of_kind(&s, Kind::FrontMatter).len(), 4);
+}
+
+#[test]
+fn a_repeated_heading_after_real_text_is_not_a_contents_list() {
+    let text = "ACT I\n\nFirst play, first act.\nMore of it.\n\nACT II\n\nSecond act.\n\nACT I\n\nSecond play.\n";
+    let s = seg(text);
+    assert_eq!(of_kind(&s, Kind::Heading), [(1, "ACT I"), (2, "ACT II"), (3, "ACT I")]);
+    assert!(of_kind(&s, Kind::FrontMatter).is_empty());
 }
 
 #[test]
