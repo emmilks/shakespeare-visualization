@@ -1,5 +1,6 @@
 # CI: the same checks as `npm run check` (see "Change process" in claude/plan.md),
-# split into a lint job and a test job (Ubuntu and Windows) that run in parallel.
+# split into a lint job and a test job (Ubuntu and Windows; macOS too on pushes to main and manual runs) that run in
+# parallel.
 name: CI
 
 on:
@@ -86,14 +87,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Playwright browser: the runner's Chrome on Ubuntu and macOS, Edge on Windows (as on the dev machine).
-          - os: ubuntu-latest
-            browser: chrome
-          - os: windows-latest
-            browser: msedge
-          - os: macos-latest
-            browser: chrome
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS minutes count 10x against a private repo's Actions quota, so pull requests skip macOS; it runs on
+        # pushes to main (every merge) and on manual runs. Excluding '' leaves the matrix as it is.
+        exclude:
+          - os: ${{ github.event_name == 'pull_request' && 'macos-latest' || '' }}
     defaults:
       run:
         shell: bash
@@ -194,7 +192,8 @@ jobs:
 
       - name: Playwright smoke test
         env:
-          PW_CHANNEL: ${{ matrix.browser }}
+          # The runner's Chrome on Ubuntu and macOS, Edge on Windows (as on the dev machine).
+          PW_CHANNEL: ${{ matrix.os == 'windows-latest' && 'msedge' || 'chrome' }}
         run: npm run test:e2e
 
       - name: Upload the Playwright report
