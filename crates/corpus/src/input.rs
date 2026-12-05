@@ -11,10 +11,13 @@
 //! hide or reorder text without showing it) and turns `\r\n` and a lone `\r` into `\n`.
 //!
 //! [`build_checked`] then builds the corpus and checks its size before the index and trie are
-//! built from it: word count, distinct words, word length and the vocabulary's total length.
+//! built from it: word count, distinct words and the vocabulary's total length. Words longer than
+//! [`MAX_WORD_CHARS`] (a mangled URL, a run of letters) are skipped, with a warning, rather than
+//! refusing the whole text.
 
 use thiserror::Error;
 
+use crate::ids::to_u32;
 use crate::Corpus;
 
 /// Largest file accepted, in bytes (15 MB; the complete works of Shakespeare are about 5.5 MB).
@@ -27,7 +30,7 @@ pub const MAX_COMBINING_RUN: usize = 8;
 pub const MAX_TOKENS: usize = 4_000_000;
 /// Most distinct words.
 pub const MAX_WORDS: usize = 200_000;
-/// Longest word, in characters (the trie is as deep as the longest word).
+/// Longest word kept, in characters (the trie is as deep as the longest word); longer ones are skipped.
 pub const MAX_WORD_CHARS: usize = 100;
 /// Most characters in all distinct words together (bounds the size of the trie).
 pub const MAX_VOCAB_CHARS: usize = 1_000_000;
@@ -51,8 +54,6 @@ pub enum InputError {
     TooManyTokens { max: usize },
     #[error("The text has more than {max} different words.")]
     TooManyWords { max: usize },
-    #[error("The text has a word longer than {max} characters.")]
-    WordTooLong { max: usize },
     #[error("The text's different words have more than {max} characters in all.")]
     VocabTooLarge { max: usize },
 }
@@ -72,7 +73,7 @@ pub fn clean_text(bytes: &[u8]) -> Result<String, InputError> {
 
 /// Checks and cleans `bytes`, then builds the corpus with the profile that fits it and checks its size.
 pub fn build_checked(bytes: &[u8]) -> Result<Corpus, InputError> {
-    let corpus = Corpus::build_any(&clean_text(bytes)?);
+    let corpus = without_long_words(Corpus::build_any(&clean_text(bytes)?));
     check_counts(&corpus)?;
     check_vocab(&corpus.vocab)?;
     Ok(corpus)
@@ -94,14 +95,46 @@ fn check_vocab(vocab: &[String]) -> Result<(), InputError> {
     if vocab.len() > MAX_WORDS {
         return Err(InputError::TooManyWords { max: MAX_WORDS });
     }
-    let lengths = vocab.iter().map(|w| w.chars().count());
-    if lengths.clone().any(|n| n > MAX_WORD_CHARS) {
-        return Err(InputError::WordTooLong { max: MAX_WORD_CHARS });
-    }
-    if lengths.sum::<usize>() > MAX_VOCAB_CHARS {
+    if vocab.iter().map(|w| w.chars().count()).sum::<usize>() > MAX_VOCAB_CHARS {
         return Err(InputError::VocabTooLarge { max: MAX_VOCAB_CHARS });
     }
     Ok(())
+}
+
+/// `corpus` without the words longer than [`MAX_WORD_CHARS`]: they leave the vocabulary and the
+/// token stream (their text stays in the lines), and a warning says how many were skipped.
+fn without_long_words(corpus: Corpus) -> Corpus {
+    let Corpus { mut seg, vocab, tokens, token_chunk, .. } = corpus;
+    let keep: Vec<bool> = vocab.iter().map(|w| w.chars().count() <= MAX_WORD_CHARS).collect();
+    seg.warnings.extend(skipped_warning(keep.iter().filter(|&&k| !k).count()));
+    let (kept, new_id) = renumber(vocab, &keep);
+    let (tokens, token_chunk) = tokens
+        .into_iter()
+        .zip(token_chunk)
+        .filter(|&(w, _)| keep[w as usize])
+        .map(|(w, chunk)| (new_id[w as usize], chunk))
+        .unzip();
+    let word_ids = kept.iter().enumerate().map(|(i, w)| (w.clone(), to_u32(i))).collect();
+    Corpus { seg, vocab: kept, word_ids, tokens, token_chunk }
+}
+
+/// The warning for `skipped` overlong words, if any.
+fn skipped_warning(skipped: usize) -> Option<String> {
+    let what = if skipped == 1 { "word was" } else { "words were" };
+    (skipped > 0).then(|| format!("{skipped} {what} longer than {MAX_WORD_CHARS} characters and skipped."))
+}
+
+/// The words of `vocab` to `keep`, and each old id's new id (its place among the kept words).
+fn renumber(vocab: Vec<String>, keep: &[bool]) -> (Vec<String>, Vec<u32>) {
+    let mut new_id = Vec::with_capacity(vocab.len());
+    let mut kept = Vec::new();
+    for (word, &k) in vocab.into_iter().zip(keep) {
+        new_id.push(to_u32(kept.len()));
+        if k {
+            kept.push(word);
+        }
+    }
+    (kept, new_id)
 }
 
 /// Builds the cleaned text one character at a time.
@@ -206,12 +239,17 @@ mod tests {
     }
 
     #[test]
+    fn skipped_words_are_counted_in_the_warning() {
+        assert_eq!(skipped_warning(0), None);
+        assert_eq!(
+            skipped_warning(2),
+            Some(format!("2 words were longer than {MAX_WORD_CHARS} characters and skipped."))
+        );
+    }
+
+    #[test]
     fn vocabulary_limits() {
         assert_eq!(check_vocab(&["a".repeat(MAX_WORD_CHARS)]), Ok(()));
-        assert_eq!(
-            check_vocab(&["a".repeat(MAX_WORD_CHARS + 1)]),
-            Err(InputError::WordTooLong { max: MAX_WORD_CHARS })
-        );
         let many: Vec<String> = (0..=MAX_WORDS).map(|i| i.to_string()).collect();
         assert_eq!(check_vocab(&many), Err(InputError::TooManyWords { max: MAX_WORDS }));
         let long: Vec<String> = (0..MAX_VOCAB_CHARS / 50 + 1).map(|i| format!("{i:0>50}")).collect();

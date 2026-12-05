@@ -18,7 +18,7 @@ idea of generalizing to other texts.
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 159 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
+repo root. Current test counts: 161 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -129,7 +129,7 @@ Things to know:
   24 chapters with no warnings (153,235 / 117,692 / 75,012 counted words; the Odyssey's prefaces and footnotes are
   not counted). Then, at the user's request: no limit on the number of sections (`u32`, format version 4), and
   Shakespeare is recognized in any form (`Profile::segment_any`, below). Step 3 done: `corpus::input` checks and
-  cleans an upload and refuses it with a typed, readable `InputError` (limits below). 159 Rust (incl. 27 for
+  cleans an upload and refuses it with a typed, readable `InputError` (limits below). 161 Rust (incl. 27 for
   `ingest`), 6 WASM, 78 Vitest, 2 Playwright tests.
 - Next: the remaining steps of "Generalizing to any text"; then see "Later" (deploy job when going public).
 
@@ -163,8 +163,9 @@ Steps, one commit each:
    test. Done: `input::clean_text` (15 MB checked first; UTF-8; no control characters but tab, form feed and line
    breaks; lines up to 100,000 characters; at most 8 combining marks in a row; BOM, zero-width, soft hyphen and bidi
    controls removed; CR and CRLF become LF) and `input::build_checked` (then `Corpus::build_any`, and before the
-   index: some counted word, at most 4 million words, 200,000 distinct words, 100 characters a word and 1 million
-   vocabulary characters; the trie view recurses once per character, so the word cap bounds its depth). Two
+   index: some counted word, at most 4 million words, 200,000 distinct words and 1 million vocabulary characters;
+   words over 100 characters are skipped with a warning, at the user's request, rather than refusing the text; the
+   trie view recurses once per character, so this bounds its depth). Two
    quadratic scans on crafted text were fixed (contents check, bracket look-ahead now 40 lines), outputs unchanged.
    `tests/input_hostile.rs` and `tests/input_fuzz.rs` (1,300 seeded random, structural and mutated-fixture inputs
    through build, index and every query, no panic). Timed by hand on 14 MB adversarial texts (brackets, acts,

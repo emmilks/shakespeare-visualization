@@ -105,9 +105,30 @@ fn too_many_distinct_words_are_refused() {
 }
 
 #[test]
-fn an_overlong_word_is_refused() {
-    let text = format!("A word: {}.", "ab".repeat(MAX_WORD_CHARS / 2 + 1));
-    assert_eq!(build_checked(text.as_bytes()).err(), Some(InputError::WordTooLong { max: MAX_WORD_CHARS }));
+fn overlong_words_are_skipped_with_a_warning() {
+    let long = "ab".repeat(MAX_WORD_CHARS / 2 + 1);
+    let text = format!(
+        "A word: {long}.
+And {long} love {}
+love",
+        "x".repeat(MAX_WORD_CHARS)
+    );
+    let corpus = build(&text);
+    let mut words: Vec<(&str, usize)> = corpus.vocab.iter().map(|w| (w.as_str(), w.chars().count())).collect();
+    words.sort();
+    assert_eq!(words, [("a", 1), ("and", 3), ("love", 4), ("word", 4), (&*"x".repeat(MAX_WORD_CHARS), MAX_WORD_CHARS)]);
+    let love = corpus.word_ids["love"];
+    assert_eq!(corpus.tokens.iter().filter(|&&w| w == love).count(), 2);
+    assert_eq!(corpus.tokens.len(), corpus.token_chunk.len());
+    assert!(corpus.tokens.iter().all(|&w| (w as usize) < corpus.vocab.len()));
+    assert!(corpus.seg.warnings.contains(&format!("1 word was longer than {MAX_WORD_CHARS} characters and skipped.")));
+    assert!(corpus.seg.chunks.iter().any(|c| c.text.contains(&long)), "the line keeps its text");
+}
+
+#[test]
+fn a_text_of_only_overlong_words_has_nothing_to_count() {
+    let text = format!("{} {}", "a".repeat(MAX_WORD_CHARS + 1), "b".repeat(MAX_WORD_CHARS + 5));
+    assert_eq!(build_checked(text.as_bytes()).err(), Some(InputError::NoWords));
 }
 
 #[test]
