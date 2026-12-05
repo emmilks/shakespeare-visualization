@@ -18,7 +18,7 @@ idea of generalizing to other texts.
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 172 Rust (incl. 31 for `ingest`), 9 WASM, 82 Vitest, 2 Playwright; update them
+repo root. Current test counts: 172 Rust (incl. 31 for `ingest`), 9 WASM, 95 Vitest, 4 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -131,8 +131,9 @@ Things to know:
   Shakespeare is recognized in any form (`Profile::segment_any`, below). Step 3 done: `corpus::input` checks and
   cleans an upload and refuses it with a typed, readable `InputError` (limits below). Step 4 done: `ingest --text`
   and the pinned test texts, with real-text tests, locally and in CI. Step 5 done: `Explorer::from_text` and the
-  worker's `load_text` / `use_shakespeare` requests (`api.loadText`, `api.useShakespeare`). 172 Rust (incl. 31 for
-  `ingest`), 9 WASM, 82 Vitest, 2 Playwright tests.
+  worker's `load_text` / `use_shakespeare` requests (`api.loadText`, `api.useShakespeare`). Step 6 done: "Open a
+  text…" and "Back to Shakespeare" on the page. 172 Rust (incl. 31 for `ingest`), 9 WASM, 95 Vitest, 4 Playwright
+  tests.
 - Next: the remaining steps of "Generalizing to any text"; then see "Later" (deploy job when going public).
 
 ## Generalizing to any text
@@ -188,7 +189,16 @@ Steps, one commit each:
    refused text leaves the current corpus as it was, and `use_shakespeare` goes back. `api.loadText` transfers the
    buffer instead of copying it. Checked from the browser console as well.
 6. The upload button: `.txt` only, `File.size` checked first, the first bytes sniffed, fatal `TextDecoder`; errors
-   shown as text; "Back to Shakespeare". Vitest and Playwright tests with a good and a malicious file.
+   shown as text; "Back to Shakespeare". Vitest and Playwright tests with a good and a malicious file. Done:
+   `web/src/upload.ts` checks the name (`.txt`), `File.size` (empty, over 15 MB) before reading, the first bytes
+   (ZIP/.docx/.epub, PDF, RTF, old Office, images, programs, archives, UTF-16) and a NUL in the first 8 kB, then
+   UTF-8 with a fatal `TextDecoder`. The page shows what was opened (title, words, warnings) or "NAME was not
+   opened. REASON" in a status line, always as `textContent`; a refusal leaves the corpus as it was. The heading and
+   tab title name the text, the current search runs on it, and `TrieChart.reset()` redraws the trie from scratch
+   (node ids of two corpora are unrelated). `e2e/upload.spec.ts`: the pinned Frankenstein opens and is searched,
+   then Back; a ZIP and an EXE renamed `.txt`, Latin-1, a 15.7 MB file and a BEL character are refused; a text whose
+   title and body hold `<img onerror>` and `<script>` shows them as text, with no element, dialog or error. Until
+   step 7 the dashboard still offers the play panels (speakers, position in the play) for any text.
 7. Dashboard panels per profile: "By section" and "Position in the text" instead of speakers, position in the play
    and genres.
 8. A strict Content-Security-Policy (`<meta>`; no inline script or `eval`, `wasm-unsafe-eval` for the module) and a

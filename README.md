@@ -123,6 +123,13 @@ that use it most. Speakers, position in the play, use over time and the rank–f
 "More statistics". Click any word to search it. The URL keeps the state:
 `?w=love&stage=0&layout=h`.
 
+**Open a text…** explores a plain text file of your own instead (`.txt`, UTF-8, up to 15 MB): a Project Gutenberg
+book, for example. Sections are found from its headings (`CHAPTER IV.`, `BOOK I`, `Letter 2`…); a Shakespeare play or
+the Sonnets are read as Shakespeare. The file is checked before it is read (name, size, first bytes, encoding) and
+again in Rust, which also removes invisible and direction-changing characters; anything else, such as a .docx, PDF or
+program renamed `.txt`, is refused with the reason. The text stays in the page: it is not uploaded anywhere, not
+kept in the URL, and gone on reload. **Back to Shakespeare** returns to the complete works.
+
 In the browser console, `window.api` is the client from `web/src/api.ts`:
 
 ```js
