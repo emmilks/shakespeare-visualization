@@ -123,7 +123,8 @@ and the layout toggle switches between a horizontal and a radial tree. One line 
 (occurrences, rank, works); before a search it gives the corpus's size and its author and translator when known
 (from a Gutenberg header's `Author:` and `Translator:` lines). Below the places, with or without a search, the
 dashboard lists the corpus's 5 most frequent words (leaving out function words such as "the" and "and", like "Often
-near") with their occurrences and rate per 10,000 words. Beside it (below on narrow screens)
+near") with their occurrences and rate per 10,000 words; its Most / Least switch shows the 5 least frequent instead (the
+first words in the text that occur only once, and how many more do). Beside it (below on narrow screens)
 the dashboard shows the words it is often near, five lines from different works (with "Show all lines" for the full,
 paged concordance) and the works that use it most. Speakers, position in the play, use over time and the
 rank–frequency curve are under "More statistics". Click any word to search it. The URL keeps the state:
