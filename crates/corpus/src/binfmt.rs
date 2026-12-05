@@ -30,7 +30,7 @@ use crate::tokenize::tokenize_spans;
 use crate::works::{Genre, WorkKind};
 
 const MAGIC: &[u8] = b"SHAKESPEARE-CORPUS";
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// Why `corpus.bin` couldn't be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -109,7 +109,7 @@ struct StoredSpeaker<'a> {
 struct StoredChunk {
     work: u16,
     act: u8,
-    scene: u8,
+    scene: u32,
     speaker: Option<u32>,
     kind: Kind,
     line_delta: u32,
@@ -292,7 +292,7 @@ mod tests {
 
     /// A file that starts with the magic string and the current version, then `rest`.
     fn file(rest: &[u8]) -> Vec<u8> {
-        [MAGIC, &[3], rest].concat()
+        [MAGIC, &[4], rest].concat()
     }
 
     fn error(bytes: &[u8]) -> FormatError {
@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn damaged_files_name_what_is_wrong() {
         assert_eq!(error(b"not a corpus"), FormatError::NotCorpusBin);
-        assert_eq!(error(&[MAGIC, &[2]].concat()), FormatError::Version(2));
+        assert_eq!(error(&[MAGIC, &[3]].concat()), FormatError::Version(3));
         assert_eq!(error(&file(&[])), FormatError::Decode(postcard::Error::DeserializeUnexpectedEnd));
         // An edition past the last variant.
         assert!(matches!(error(&file(&[9])), FormatError::Decode(_)));
@@ -380,8 +380,8 @@ mod tests {
     fn messages_read_as_before() {
         assert_eq!(FormatError::NotCorpusBin.to_string(), "not a corpus.bin file (bad magic)");
         assert_eq!(
-            FormatError::Version(2).to_string(),
-            "corpus.bin version 2, expected 3; rerun `cargo run -p ingest`"
+            FormatError::Version(3).to_string(),
+            "corpus.bin version 3, expected 4; rerun `cargo run -p ingest`"
         );
         assert!(FormatError::Decode(postcard::Error::DeserializeUnexpectedEnd).to_string().starts_with("corpus.bin: "));
         assert_eq!(

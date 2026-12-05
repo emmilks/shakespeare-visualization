@@ -11,7 +11,7 @@ fn corpus() -> Corpus {
 }
 
 /// (kind, act, scene, speaker) of the first chunk whose text starts with `prefix`.
-fn who(c: &Corpus, prefix: &str) -> (Kind, u8, u8, Option<String>) {
+fn who(c: &Corpus, prefix: &str) -> (Kind, u8, u32, Option<String>) {
     let ch = c
         .seg
         .chunks

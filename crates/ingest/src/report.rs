@@ -184,7 +184,7 @@ fn review_samples(s: &mut String, c: &Corpus, title: &str, items: &[(u16, u32)])
 struct WorkStats {
     tokens: [u64; 5],
     acts: std::collections::BTreeSet<u8>,
-    scenes: std::collections::BTreeSet<(u8, u8)>,
+    scenes: std::collections::BTreeSet<(u8, u32)>,
     speakers: std::collections::BTreeSet<u32>,
     unattributed: usize,
     indented: usize,

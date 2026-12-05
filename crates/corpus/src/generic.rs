@@ -69,9 +69,6 @@ pub fn segment_generic(raw: &str) -> Segmented {
     let headings = section_headings(&lines);
     let back = headings.last().map_or(lines.len(), |&last| back_matter(&lines, last));
     let starts = if headings.is_empty() { equal_parts(&lines, &mut warnings) } else { headings.clone() };
-    if starts.len() > usize::from(u8::MAX) {
-        warnings.push(format!("{} sections; those after section 255 are counted in it.", starts.len()));
-    }
     let body = headings.first().copied().unwrap_or(0);
     let layout = Sections { starts, headings, body, back };
     let chunks = layout.chunks(&lines);
@@ -133,7 +130,8 @@ impl Sections {
             return None;
         }
         let start = to_u32(line.len() - line.trim_start().len());
-        let scene = u8::try_from(self.starts.partition_point(|&s| s <= i)).unwrap_or(u8::MAX);
+        // There are no more sections than lines, and line numbers are u32 too.
+        let scene = to_u32(self.starts.partition_point(|&s| s <= i));
         let (work, act, speaker, line) = (0, 0, None, to_u32(i));
         Some(Chunk { work, act, scene, speaker, kind, line, start, text: text.to_string() })
     }

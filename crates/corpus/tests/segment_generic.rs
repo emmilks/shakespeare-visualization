@@ -9,7 +9,7 @@ fn seg(text: &str) -> Segmented {
 }
 
 /// (section, text) of every chunk of `kind`.
-fn of_kind(s: &Segmented, kind: Kind) -> Vec<(u8, &str)> {
+fn of_kind(s: &Segmented, kind: Kind) -> Vec<(u32, &str)> {
     s.chunks.iter().filter(|c| c.kind == kind).map(|c| (c.scene, c.text.as_str())).collect()
 }
 
@@ -193,12 +193,25 @@ fn a_text_without_headings_is_split_into_equal_parts_at_paragraphs() {
 }
 
 #[test]
-fn more_than_255_sections_are_counted_in_the_last_one() {
-    let text: String = (1..=300).map(|i| format!("Chapter {i}\n\nWords of chapter {i}.\n\n")).collect();
+fn more_than_255_sections_are_numbered_on() {
+    let text: String = (1..=300)
+        .map(|i| {
+            format!(
+                "Chapter {i}
+
+Words of chapter {i}.
+
+"
+            )
+        })
+        .collect();
     let s = seg(&text);
-    assert_eq!(s.warnings, ["300 sections; those after section 255 are counted in it."]);
-    let last = of_kind(&s, Kind::Text).last().copied();
-    assert_eq!(last, Some((255, "Words of chapter 300.")));
+    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    let text_chunks = of_kind(&s, Kind::Text);
+    assert_eq!(text_chunks.len(), 300);
+    assert!(text_chunks.iter().zip(1..).all(|(&(n, t), i)| n == i && t == format!("Words of chapter {i}.")));
+    let again = Corpus::from_bytes(&Corpus::build_with(Profile::Generic, &text).to_bytes()).expect("loads");
+    assert_eq!(again.seg.chunks.last().map(|c| c.scene), Some(300));
 }
 
 #[test]

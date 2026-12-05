@@ -130,8 +130,8 @@ pub struct Chunk {
     pub work: u16,
     /// Act number; 0 = prologue / induction / not in an act. Unused for poems.
     pub act: u8,
-    /// Scene number in plays; sonnet or section number in poems; 0 = none.
-    pub scene: u8,
+    /// Scene number in plays; sonnet or section number in poems and books; 0 = none.
+    pub scene: u32,
     /// Index into [`Segmented::speakers`]. Always `None` for directions.
     pub speaker: Option<u32>,
     pub kind: Kind,
@@ -978,7 +978,7 @@ impl Ctx<'_> {
             self.chunks.push(Chunk {
                 work: self.work,
                 act,
-                scene,
+                scene: u32::from(scene),
                 speaker,
                 kind,
                 line: to_u32(line),

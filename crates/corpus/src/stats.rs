@@ -117,7 +117,7 @@ pub struct Location {
     pub work: u16,
     pub work_short: String,
     pub act: u8,
-    pub scene: u8,
+    pub scene: u32,
     pub speaker: Option<String>,
     /// 1-based line number in the downloaded text file.
     pub line_number: u32,

@@ -144,8 +144,8 @@ Steps, one commit each:
 1. `Profile` in front of the segmentation, recorded in `corpus.bin` (done).
 2. A generic profile: Gutenberg START/END markers; sections from headings ("BOOK I", "CHAPTER 1", "Letter 1", Roman
    numerals), else equal parts; everything else counted as text (done). The whole text is one work of the new kind
-   `book`; sections are numbered in reading order in `Chunk::scene` (at most 255; later ones are counted in the
-   last), and each section's heading chunk names it. Front matter (before the first section) and back matter
+   `book`; sections are numbered in reading order in `Chunk::scene` (a `u32` since format version 4, so there
+   is no limit), and each section's heading chunk names it. Front matter (before the first section) and back matter
    (`FOOTNOTES`, `NOTES`, `INDEX`… after the last) are not counted, nor are `[Illustration]` lines.
 3. Input checks and limits with typed errors: valid UTF-8, no NUL or other control bytes, at most 15 MB, lines of at
    most 100k characters, caps on tokens and distinct words; BOMs, zero-width characters and bidi overrides removed.
