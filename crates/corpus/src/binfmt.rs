@@ -3,7 +3,7 @@
 //! wider than a byte are varints, enums are their variant index).
 //!
 //! Layout: the magic string `SHAKESPEARE-CORPUS`, then postcard's encoding of the
-//! format version and a [`Stored`] record:
+//! format version and a `Stored` record:
 //! ```text
 //! edition, line_offset
 //! line count, then the lines joined with '\n' as one string
@@ -17,7 +17,7 @@
 //! ```
 //! Chunk text is not stored separately: it is the slice `start..start+length` of its
 //! line. The variant order of `Profile`, `Edition`, `Genre`, `WorkKind` and `Kind` is part of
-//! the format; bump [`VERSION`] when it or a record changes. Everything derived
+//! the format; bump `VERSION` when it or a record changes. Everything derived
 //! (postings, trie, counts) is rebuilt on load by [`crate::Index`].
 
 use serde::{Deserialize, Serialize};

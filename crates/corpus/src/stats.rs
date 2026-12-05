@@ -773,7 +773,7 @@ struct Summary<'a> {
     zipf: [Vec<(u32, u64)>; 2],
 }
 
-/// The corpus overview as JSON (see [`Summary`]).
+/// The corpus overview as JSON (the private `Summary` struct lists its fields).
 pub fn corpus_summary(ix: &Index) -> String {
     let seg = &ix.corpus.seg;
     let works = seg

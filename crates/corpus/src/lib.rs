@@ -1,8 +1,8 @@
 //! Shakespeare corpus pipeline.
 //!
-//! - [`segment`] splits the Gutenberg text into works, acts, scenes, speakers
-//!   and stage directions, for the [`Profile`] that reads eBook #100; [`tokenize`] turns text into normalized words;
-//!   [`Corpus`] ties them together and is saved as `corpus.bin` ([`binfmt`]).
+//! - [`segment`](mod@segment) splits the Gutenberg text into works, acts, scenes, speakers and stage directions, for
+//!   the [`Profile`] that reads eBook #100; [`tokenize`](mod@tokenize) turns text into normalized words; [`Corpus`]
+//!   ties them together and is saved as `corpus.bin` ([`binfmt`]).
 //! - [`Index`] derives counts, postings and the [`trie`] from a corpus;
 //!   [`stats`] answers searches; [`json`] formats results for the browser.
 //!
