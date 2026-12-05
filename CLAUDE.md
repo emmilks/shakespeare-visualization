@@ -20,7 +20,7 @@ The project, its decisions and its history are in `claude/plan.md`; read it firs
   `npm run check` in `web/` (steps 1 and 3 of the change process below, in order; it stops at the first failure).
 - A task is not done until the check passes. Never say something works without running it.
 - A fresh checkout needs `npm install` and `npm run build:data` (in `web/`) first; it rebuilds `corpus.bin` and
-  `src/wasm/`.
+  `src/wasm/`, and downloads the pinned test texts (Iliad, Odyssey, Frankenstein, Hamlet, Sonnets) to `data/raw/`.
 
 ## Change process
 
@@ -50,12 +50,13 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
    Adding new tests for code that has none is fine; don't modify existing ones unless strictly necessary.
 3. **Run every test suite and the build**, all from `web/`:
    - `npm run test:rust`: `cargo test --workspace` (the corpus crate incl. the real-corpus snapshots on
-     `web/public/corpus.bin` and the segmentation fallbacks, and the `ingest` unit tests on the small fixture texts)
-     and `wasm-pack test --node`.
+     `web/public/corpus.bin`, the segmentation fallbacks, the pinned texts (`real_texts.rs`, skipped with a note when a
+     file is missing) and the hostile and fuzzed inputs, and the `ingest` unit tests on the small fixture texts) and
+     `wasm-pack test --node`.
    - `npm run build:wasm`, so the browser runs the current Rust code.
-   - `npm test`: Vitest. The DOM tests (`dashboard`, `trie-chart-render`, `main`, `more-stats`, `worker`) run in jsdom
-     with fakes for the API, the WASM module, `ResizeObserver` and the SVG geometry d3 reads; shared results live in
-     `web/test/fixtures.ts`. `main.test.ts` loads the real `index.html` markup.
+   - `npm test`: Vitest. The DOM tests (`dashboard`, `trie-chart-render`, `main`, `more-stats`, `worker`, `no-html`)
+     run in jsdom with fakes for the API, the WASM module, `ResizeObserver` and the SVG geometry d3 reads; shared
+     results live in `web/test/fixtures.ts`. `main.test.ts` loads the real `index.html` markup.
    - `npm run crap`: every function's CRAP score must be below 6 (the scripts pass `--threshold 5.99`: the tools fail
      scores above the threshold).
      `crap:rust` runs the workspace tests under `cargo llvm-cov` and scores them with crap4rs (cognitive complexity,
@@ -67,8 +68,9 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
      `web/scripts/crap-ts.mjs` (they rewrite the coverage files' absolute Windows paths to the relative ones the tools
      match).
    - `npm run build`: tsc + Vite.
-   - `npm run test:e2e`: Playwright smoke tests in the installed Microsoft Edge (`PW_CHANNEL=chrome` for Chrome); it
-     starts or reuses the dev server.
+   - `npm run test:e2e`: Playwright tests in the installed Microsoft Edge (`PW_CHANNEL=chrome` for Chrome): the page,
+     opening Frankenstein and refusing malicious files, and the Content-Security-Policy. It starts or reuses the dev
+     server.
 4. **Commit only when everything is clean and green**, with a descriptive message that lists what changed and the checks
    that passed. If anything fails or a warning can't be fixed without touching tests, stop and report it; don't commit.
 
@@ -84,6 +86,21 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
   and dependencies the project already has.
 - Never leave placeholder code: `TODO` stubs, `todo!()`, `unimplemented!()`,
   `throw new Error("not implemented")`, or functions that fake a result.
+
+## Opened files are hostile
+
+A user can open any `.txt` file, so every string that comes from a text (titles, section names, speakers, lines,
+warnings, the query) is untrusted.
+
+- Show it only as text: `textContent`, d3's `.text()`, or `esc()` from `format.ts` inside HTML strings. `panel()`'s
+  subtitle and `innerHTML` take HTML, so escape what goes in. `web/test/no-html.test.ts` must cover any new view that
+  builds HTML.
+- Never loosen the Content-Security-Policy in `index.html` (no `'unsafe-inline'` or `'unsafe-eval'` for scripts, no
+  other origins) to make something work. If a feature seems to need it, stop and ask.
+- Keep the checks in all three places (`web/src/upload.ts`, the worker's Zod schemas, `crates/corpus/src/input.rs`);
+  new work on a text (a pass, a recursion, a table) must stay bounded by the limits in `input.rs`, and a new limit
+  gets a hostile-input test.
+- An opened text stays in the page: never send it anywhere, store it, or put it in the URL.
 
 ## When you are stuck
 

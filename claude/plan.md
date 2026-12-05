@@ -11,9 +11,11 @@ became below 6, by refactoring alone. On 2026-12-03 the code was
 brought in line with the rules in `CLAUDE.md`: no non-null assertions or casts in the web code, Zod schemas (`zod/mini`)
 checking everything that crosses the worker boundary, no discarded `Result`s, a typed `FormatError` for `corpus.bin`,
 and checked conversions instead of truncating `as` casts. On 2026-12-04 the app moved to the current modern Gutenberg
-edition (all 44 works), with segmentation fixes for its layout. What remains is in "Later": a deploy job (and maybe a
-bundle-size check) when going public, optional speaker-name mapping and gzipped `corpus.bin`, and the "maybe never"
-idea of generalizing to other texts.
+edition (all 44 works), with segmentation fixes for its layout. From 2026-12-04 to 2026-12-05 the explorer was
+generalized to any text: "Open a text…" explores a `.txt` file of the user's own, checked in three layers, shown only
+as text and under a strict Content-Security-Policy (see "Generalizing to any text"). What remains is in "Later": a
+deploy job (and maybe a bundle-size check) when going public, and optional speaker-name mapping and gzipped
+`corpus.bin`.
 
 ### Change process
 
@@ -122,7 +124,7 @@ Things to know:
   Kinsmen (25), `CLEOMENES` without a period in The Winter's Tale (11), and a few scene tableaux without "Enter".
   Snapshots, smoke-test numbers and the CI pin moved to this text. 117 Rust (incl. 27 for `ingest`), 6 WASM, 78
   Vitest, 2 Playwright tests.
-- Any text (started 2026-12-04): the explorer is being generalized so a user can upload a text of their own; see
+- Any text (2026-12-04 to 2026-12-05, done): the explorer was generalized so a user can open a text of their own; see
   "Generalizing to any text" below. Step 1 done: a `Profile` (only `Shakespeare` so far) segments the text and is
   recorded in `corpus.bin` (format version 3); outputs otherwise unchanged. Step 2 done: the generic profile
   (`generic.rs`); on the real texts it finds the Iliad's and the Odyssey's 24 books and Frankenstein's 4 letters and
@@ -134,8 +136,9 @@ Things to know:
   worker's `load_text` / `use_shakespeare` requests (`api.loadText`, `api.useShakespeare`). Step 6 done: "Open a
   text…" and "Back to Shakespeare" on the page. Step 7 done: an uploaded text's dashboard counts by section and
   by position in the text. Step 8 done: a strict Content-Security-Policy, and a test that no text from a file is
-  rendered as HTML. 175 Rust (incl. 31 for `ingest`), 9 WASM, 101 Vitest, 7 Playwright tests.
-- Next: the remaining steps of "Generalizing to any text"; then see "Later" (deploy job when going public).
+  rendered as HTML. Step 9 done: README (with "How an opened file is kept safe"), this plan and `CLAUDE.md` ("Opened
+  files are hostile"). 175 Rust (incl. 31 for `ingest`), 9 WASM, 101 Vitest, 7 Playwright tests.
+- Next: see "Later" (deploy job when going public).
 
 ## Generalizing to any text
 
@@ -218,7 +221,10 @@ Steps, one commit each:
    injected inline script and an outside image are blocked; the build was checked the same way with `vite preview`
    (launch entry "web-build"). `test/no-html.test.ts` puts markup in every string of the results and renders every
    view that builds HTML; it found the search text unescaped in two "More statistics" subtitles (fixed).
-9. Docs: README, this plan, CLAUDE.md.
+9. Docs: README, this plan, CLAUDE.md. Done: the README describes opening a text, its counting rules and the six
+   layers that keep an opened file safe; `CLAUDE.md` adds "Opened files are hostile" (show file text only as text,
+   never loosen the CSP, keep the three layers of checks and the limits, never send or store an opened text) and the
+   new tests.
 
 Assumed: English texts (the tokenizer's elision rules stay; other scripts are counted but not specially handled).
 
@@ -262,15 +268,16 @@ Assumed: English texts (the tokenizer's elision rules stay; other scripts are co
 ### Repo layout
 
 ```text
-crates/corpus/src   segment.rs tokenize.rs works.rs normalize.rs corpus.rs
-                    binfmt.rs index.rs trie.rs stats.rs json.rs view.rs
+crates/corpus/src   profile.rs segment.rs generic.rs input.rs tokenize.rs works.rs normalize.rs corpus.rs
+                    binfmt.rs index.rs sections.rs trie.rs stats.rs json.rs view.rs
 crates/corpus/tests segment_fixture.rs (modern) segment_modern.rs segment_1994.rs segment_fallbacks.rs
-                    index_stats.rs real_corpus.rs + fixtures, snapshots
-crates/ingest/src   main.rs download.rs report.rs stats_cmd.rs   (examples/hyphens.rs)
+                    segment_generic.rs profile_detect.rs input_hostile.rs input_fuzz.rs real_texts.rs
+                    index_stats.rs index_sections.rs real_corpus.rs + fixtures, snapshots
+crates/ingest/src   main.rs download.rs texts.rs report.rs stats_cmd.rs   (examples/hyphens.rs)
 crates/wasm/src     lib.rs (Explorer: JSON-string exports)
 web/src             main.ts state.ts format.ts summary-line.ts trie-chart.ts dashboard.ts more-stats.ts widgets.ts
-                    worker.ts api.ts types.ts style.css; wasm/ generated
-web/test, web/e2e    Vitest unit tests, Playwright smoke test
+                    upload.ts worker.ts api.ts types.ts style.css; wasm/ generated
+web/test, web/e2e    Vitest unit tests; Playwright tests (smoke, upload, csp)
 crates/corpus/tests/snapshots  trie-view snapshots (real corpus)
 web/public          corpus.bin generated
 data/raw, data/debug  git-ignored
@@ -481,6 +488,7 @@ that already exist in the info line.
 5. Dashboard (Phase 6) — done
 6. Hardening (Phase 7) — done
 7. Streamlined dashboard (Phase 8) — done
+8. Any text: open a `.txt` file, checked and shown safely ("Generalizing to any text") — done
 
 ## Later
 
@@ -491,7 +499,8 @@ that already exist in the info line.
   decision. For the `.wasm`, `opt-level = "s"` is the fallback. Today: 41 KB of JS and 115 KB of WASM, gzipped.
 - Optional: map the 1994 speaker abbreviations (`Ham` → HAMLET) using each play's Dramatis Personæ.
 - Optional: gzip `corpus.bin` for hosting (local dev serves it uncompressed).
-- Generalizing the explorer to any text is now under way (see "Generalizing to any text"). The original notes:
+- Generalizing the explorer to any text: done (see "Generalizing to any text"). The original notes, kept for the
+  record:
   - What is Shakespeare-specific today: segmentation (works, acts, scenes, speakers, stage directions, the 1994
     layout quirks), the works table (genres, years), the tokenizer's elision rules, and dashboard pieces built on that
     structure ("Who says it", "Position in the play", genre colors, "Over time").
