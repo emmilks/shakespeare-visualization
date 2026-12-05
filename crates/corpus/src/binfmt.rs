@@ -13,9 +13,10 @@
 //!             chunk, start, byte length, token count)
 //! vocab      words
 //! tokens     word ids
+//! profile    the text profile that segmented it
 //! ```
 //! Chunk text is not stored separately: it is the slice `start..start+length` of its
-//! line. The variant order of `Edition`, `Genre`, `WorkKind` and `Kind` is part of
+//! line. The variant order of `Profile`, `Edition`, `Genre`, `WorkKind` and `Kind` is part of
 //! the format; bump [`VERSION`] when it or a record changes. Everything derived
 //! (postings, trie, counts) is rebuilt on load by [`crate::Index`].
 
@@ -23,12 +24,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::corpus::Corpus;
 use crate::ids::{to_u16, to_u32};
+use crate::profile::Profile;
 use crate::segment::{Chunk, Edition, Kind, Review, Segmented, Speaker, Work};
 use crate::tokenize::tokenize_spans;
 use crate::works::{Genre, WorkKind};
 
 const MAGIC: &[u8] = b"SHAKESPEARE-CORPUS";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// Why `corpus.bin` couldn't be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -81,6 +83,7 @@ struct Stored<'a> {
     #[serde(borrow)]
     vocab: Vec<&'a str>,
     tokens: Vec<u32>,
+    profile: Profile,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -141,6 +144,7 @@ impl Corpus {
             chunks: chunks.collect(),
             vocab: self.vocab.iter().map(String::as_str).collect(),
             tokens: self.tokens.clone(),
+            profile: seg.profile,
         };
         postcard::to_extend(&(VERSION, &stored), MAGIC.to_vec())
             .expect("plain structs, lists and strings always encode into a Vec")
@@ -198,6 +202,7 @@ impl<'a> Stored<'a> {
         let lines = self.lines()?;
         let chunks = chunks(&self.chunks, &lines)?;
         Ok(Segmented {
+            profile: self.profile,
             edition: self.edition,
             lines,
             line_offset: self.line_offset,
@@ -287,7 +292,7 @@ mod tests {
 
     /// A file that starts with the magic string and the current version, then `rest`.
     fn file(rest: &[u8]) -> Vec<u8> {
-        [MAGIC, &[2], rest].concat()
+        [MAGIC, &[3], rest].concat()
     }
 
     fn error(bytes: &[u8]) -> FormatError {
@@ -317,6 +322,7 @@ mod tests {
             chunks: vec![chunk],
             vocab: vec!["be", "it", "so"],
             tokens: vec![2, 0, 1],
+            profile: Profile::Shakespeare,
         }
     }
 
@@ -327,7 +333,7 @@ mod tests {
     #[test]
     fn damaged_files_name_what_is_wrong() {
         assert_eq!(error(b"not a corpus"), FormatError::NotCorpusBin);
-        assert_eq!(error(&[MAGIC, &[3]].concat()), FormatError::Version(3));
+        assert_eq!(error(&[MAGIC, &[2]].concat()), FormatError::Version(2));
         assert_eq!(error(&file(&[])), FormatError::Decode(postcard::Error::DeserializeUnexpectedEnd));
         // An edition past the last variant.
         assert!(matches!(error(&file(&[9])), FormatError::Decode(_)));
@@ -358,11 +364,24 @@ mod tests {
     }
 
     #[test]
+    fn the_profile_is_stored_and_checked() {
+        let corpus = Corpus::from_bytes(&encode(&small())).expect("loads");
+        assert_eq!(corpus.seg.profile, Profile::Shakespeare);
+        assert_eq!(Corpus::from_bytes(&corpus.to_bytes()).expect("reloads").seg.profile, Profile::Shakespeare);
+        // The profile is the last field: a variant past the last one doesn't decode.
+        let mut bytes = encode(&small());
+        if let Some(last) = bytes.last_mut() {
+            *last = 9;
+        }
+        assert!(matches!(error(&bytes), FormatError::Decode(_)));
+    }
+
+    #[test]
     fn messages_read_as_before() {
         assert_eq!(FormatError::NotCorpusBin.to_string(), "not a corpus.bin file (bad magic)");
         assert_eq!(
-            FormatError::Version(3).to_string(),
-            "corpus.bin version 3, expected 2; rerun `cargo run -p ingest`"
+            FormatError::Version(2).to_string(),
+            "corpus.bin version 2, expected 3; rerun `cargo run -p ingest`"
         );
         assert!(FormatError::Decode(postcard::Error::DeserializeUnexpectedEnd).to_string().starts_with("corpus.bin: "));
         assert_eq!(

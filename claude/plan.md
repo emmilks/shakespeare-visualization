@@ -18,7 +18,7 @@ idea of generalizing to other texts.
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 117 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
+repo root. Current test counts: 119 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -122,7 +122,42 @@ Things to know:
   Kinsmen (25), `CLEOMENES` without a period in The Winter's Tale (11), and a few scene tableaux without "Enter".
   Snapshots, smoke-test numbers and the CI pin moved to this text. 117 Rust (incl. 27 for `ingest`), 6 WASM, 78
   Vitest, 2 Playwright tests.
-- Next: see "Later" (deploy job when going public).
+- Any text (started 2026-12-04): the explorer is being generalized so a user can upload a text of their own; see
+  "Generalizing to any text" below. Step 1 done: a `Profile` (only `Shakespeare` so far) segments the text and is
+  recorded in `corpus.bin` (format version 3); outputs otherwise unchanged. 119 Rust (incl. 27 for `ingest`), 6 WASM,
+  78 Vitest, 2 Playwright tests.
+- Next: the remaining steps of "Generalizing to any text"; then see "Later" (deploy job when going public).
+
+## Generalizing to any text
+
+Decided with the user (2026-12-04): uploads are plain UTF-8 `.txt` only (other formats need parsers that are classic
+attack vectors); everything runs in the browser, so an uploaded text never leaves the device and lives only in its tab
+(gone on reload, not in the URL); Shakespeare stays the built-in text. The test texts are Project Gutenberg's Samuel
+Butler prose translations of the *Iliad* and the *Odyssey*, and *Frankenstein*, downloaded and pinned by SHA-256 like
+eBook #100 (not committed). Security is the top priority: untrusted text is checked and bounded before it is indexed,
+and never rendered as HTML.
+
+Steps, one commit each:
+
+1. `Profile` in front of the segmentation, recorded in `corpus.bin` (done).
+2. A generic profile: Gutenberg START/END markers; sections from headings ("BOOK I", "CHAPTER 1", "Letter 1", Roman
+   numerals), else equal parts; everything else counted as text.
+3. Input checks and limits with typed errors: valid UTF-8, no NUL or other control bytes, at most 15 MB, lines of at
+   most 100k characters, caps on tokens and distinct words; BOMs, zero-width characters and bidi overrides removed.
+   Hostile-input tests (renamed binaries, zip, PDF, script tags, huge lines, deep combining marks) and a fuzz-style
+   test.
+4. `ingest --text iliad|odyssey|frankenstein` with pinned hashes, in CI too; real-text tests (24 books each for Homer;
+   Frankenstein's letters and chapters; no warnings; spot counts).
+5. WASM `Explorer::from_text` with the limits; the worker checks its messages with Zod.
+6. The upload button: `.txt` only, `File.size` checked first, the first bytes sniffed, fatal `TextDecoder`; errors
+   shown as text; "Back to Shakespeare". Vitest and Playwright tests with a good and a malicious file.
+7. Dashboard panels per profile: "By section" and "Position in the text" instead of speakers, position in the play
+   and genres.
+8. A strict Content-Security-Policy (`<meta>`; no inline script or `eval`, `wasm-unsafe-eval` for the module) and a
+   check that nothing renders uploaded text as HTML.
+9. Docs: README, this plan, CLAUDE.md.
+
+Assumed: English texts (the tokenizer's elision rules stay; other scripts are counted but not specially handled).
 
 ## Decisions so far
 
@@ -393,8 +428,7 @@ that already exist in the info line.
   decision. For the `.wasm`, `opt-level = "s"` is the fallback. Today: 41 KB of JS and 115 KB of WASM, gzipped.
 - Optional: map the 1994 speaker abbreviations (`Ham` → HAMLET) using each play's Dramatis Personæ.
 - Optional: gzip `corpus.bin` for hosting (local dev serves it uncompressed).
-- Idea, maybe never: generalize the explorer to any text, e.g. other Project Gutenberg works such as the *Iliad* and
-  the *Odyssey*, or a text file the user provides. Notes for if it happens:
+- Generalizing the explorer to any text is now under way (see "Generalizing to any text"). The original notes:
   - What is Shakespeare-specific today: segmentation (works, acts, scenes, speakers, stage directions, the 1994
     layout quirks), the works table (genres, years), the tokenizer's elision rules, and dashboard pieces built on that
     structure ("Who says it", "Position in the play", genre colors, "Over time").

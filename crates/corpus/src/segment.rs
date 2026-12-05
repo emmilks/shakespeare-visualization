@@ -40,6 +40,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ids::{to_u16, to_u32};
 use crate::normalize::{norm_title, parse_number};
+use crate::profile::Profile;
 use crate::works::{self, Genre, WorkKind};
 
 /// What a piece of text is. Only `Text` is counted by default; the UI toggle
@@ -154,6 +155,8 @@ pub struct Review {
 
 #[derive(Clone, Debug)]
 pub struct Segmented {
+    /// The profile that segmented the text.
+    pub profile: Profile,
     pub edition: Edition,
     /// Source lines between the Gutenberg START/END markers. Copyright notice
     /// blocks are blanked out (kept as empty lines so line numbers still match).
@@ -176,6 +179,7 @@ pub fn segment(raw: &str) -> Segmented {
     blank_out_notices(&mut lines);
 
     let mut out = Segmented {
+        profile: Profile::Shakespeare,
         edition,
         lines,
         line_offset,

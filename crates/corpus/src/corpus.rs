@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 
 use crate::ids::to_u32;
-use crate::segment::{segment, Kind, Segmented};
+use crate::profile::Profile;
+use crate::segment::{Kind, Segmented};
 use crate::tokenize::tokenize_into;
 
 pub struct Corpus {
@@ -19,8 +20,14 @@ pub struct Corpus {
 }
 
 impl Corpus {
+    /// Builds the corpus of eBook #100 (the Shakespeare profile).
     pub fn build(raw: &str) -> Corpus {
-        let seg = segment(raw);
+        Corpus::build_with(Profile::Shakespeare, raw)
+    }
+
+    /// Segments `raw` with `profile` and tokenizes it.
+    pub fn build_with(profile: Profile, raw: &str) -> Corpus {
+        let seg = profile.segment(raw);
         let mut vocab = Vec::new();
         let mut word_ids: HashMap<String, u32> = HashMap::new();
         let mut tokens = Vec::new();
