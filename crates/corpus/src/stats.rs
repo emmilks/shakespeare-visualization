@@ -702,7 +702,7 @@ struct WorkInfo<'a> {
     tokens: [u64; 2],
 }
 
-/// One of the corpus's most frequent words.
+/// One of the corpus's most or least frequent words.
 #[derive(Clone, Debug, Serialize)]
 pub struct TopWord {
     pub word: String,
@@ -712,16 +712,37 @@ pub struct TopWord {
     pub per_10k: f64,
 }
 
-/// Words shown in the overview's most-frequent list.
+/// Words shown in the overview's most- and least-frequent lists.
 pub const TOP_WORDS: usize = 5;
 
 /// The `n` most frequent words counted in mode `m`, without [`STOPWORDS`] (the same function words "Often near"
 /// leaves out), most frequent first (ties: first seen first).
 pub fn top_words(ix: &Index, m: usize, n: usize) -> Vec<TopWord> {
+    ranked(ix, m, n, |a, b| b.cmp(&a))
+}
+
+/// The `n` least frequent words counted in mode `m`, without [`STOPWORDS`], least frequent first (ties: first seen
+/// first). Most words occur once, so these are usually the first words in the text that occur only once.
+pub fn rare_words(ix: &Index, m: usize, n: usize) -> Vec<TopWord> {
+    ranked(ix, m, n, |a, b| a.cmp(&b))
+}
+
+/// How many words counted in mode `m`, without [`STOPWORDS`], occur exactly once.
+pub fn once_count(ix: &Index, m: usize) -> u64 {
+    content_words(ix, m).filter(|&w| ix.counts[m][w] == 1).map(|_| 1u64).sum()
+}
+
+/// The ids of the words counted in mode `m`, without [`STOPWORDS`], in first-seen order.
+fn content_words(ix: &Index, m: usize) -> impl Iterator<Item = usize> + '_ {
     let counts = &ix.counts[m];
-    let content = |w: usize| counts[w] > 0 && !STOPWORDS.contains(&ix.corpus.vocab[w].as_str());
-    let mut order: Vec<usize> = (0..counts.len()).filter(|&w| content(w)).collect();
-    order.sort_by(|&a, &b| counts[b].cmp(&counts[a]).then(a.cmp(&b)));
+    (0..counts.len()).filter(move |&w| counts[w] > 0 && !STOPWORDS.contains(&ix.corpus.vocab[w].as_str()))
+}
+
+/// The first `n` content words of mode `m` sorted by count with `by`, ties in first-seen order.
+fn ranked(ix: &Index, m: usize, n: usize, by: fn(u64, u64) -> std::cmp::Ordering) -> Vec<TopWord> {
+    let counts = &ix.counts[m];
+    let mut order: Vec<usize> = content_words(ix, m).collect();
+    order.sort_by(|&a, &b| by(counts[a], counts[b]).then(a.cmp(&b)));
     let row = |w: usize| TopWord {
         word: ix.corpus.vocab[w].clone(),
         count: counts[w],
@@ -731,7 +752,7 @@ pub fn top_words(ix: &Index, m: usize, n: usize) -> Vec<TopWord> {
 }
 
 /// The corpus overview: profile, edition, warnings (e.g. skipped words in an upload), totals per mode, works, the
-/// most frequent words and Zipf curve samples.
+/// most and least frequent words and Zipf curve samples.
 #[derive(Serialize)]
 struct Summary<'a> {
     profile: Profile,
@@ -742,6 +763,10 @@ struct Summary<'a> {
     works: Vec<WorkInfo<'a>>,
     /// The [`TOP_WORDS`] most frequent words per mode, without function words.
     top_words: [Vec<TopWord>; 2],
+    /// The [`TOP_WORDS`] least frequent words per mode, without function words.
+    rare_words: [Vec<TopWord>; 2],
+    /// Per mode, how many words (without function words) occur exactly once.
+    once: [u64; 2],
     zipf: [Vec<(u32, u64)>; 2],
 }
 
@@ -772,6 +797,8 @@ pub fn corpus_summary(ix: &Index) -> String {
         vocab_size: ix.vocab_size,
         works,
         top_words: [top_words(ix, 0, TOP_WORDS), top_words(ix, 1, TOP_WORDS)],
+        rare_words: [rare_words(ix, 0, TOP_WORDS), rare_words(ix, 1, TOP_WORDS)],
+        once: [once_count(ix, 0), once_count(ix, 1)],
         zipf: [ix.zipf_curve(0, 60), ix.zipf_curve(1, 60)],
     })
 }
