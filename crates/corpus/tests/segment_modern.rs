@@ -193,3 +193,42 @@ fn direction_set_in_by_one_space_and_worded_like_one() {
     assert_eq!(speech.last(), Some(&"See how belief may suffer by foul show."));
     assert!(!speech.iter().any(|t| t.contains("exeunt")), "{speech:?}");
 }
+
+/// A single play's file: only the play's own contents list (acts and scenes), so the play is found by its
+/// title and byline instead.
+const SINGLE_PLAY: &str = "\
+*** START OF THE PROJECT GUTENBERG EBOOK HAMLET ***
+
+THE TRAGEDY OF HAMLET, PRINCE OF DENMARK
+
+by William Shakespeare
+
+
+Contents
+
+ ACT I
+ Scene I. Elsinore. A platform before the Castle
+
+
+Dramatis Personæ
+
+HAMLET, Prince of Denmark
+
+
+
+ACT I
+
+SCENE I. Elsinore. A platform before the Castle.
+
+BARNARDO.
+Who’s there?
+";
+
+#[test]
+fn a_single_play_is_found_by_its_title_not_its_own_contents() {
+    let seg = segment(SINGLE_PLAY);
+    assert!(seg.warnings.is_empty(), "unexpected warnings: {:?}", seg.warnings);
+    let titles: Vec<&str> = seg.works.iter().map(|w| w.short.as_str()).collect();
+    assert_eq!(titles, ["Hamlet"]);
+    assert_eq!(texts(&seg, 0, Kind::Text), ["Who’s there?"]);
+}

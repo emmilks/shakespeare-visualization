@@ -356,7 +356,7 @@ fn locate_works(lines: &[String], warnings: &mut Vec<String>) -> Vec<WorkStart> 
 
 /// Finds each title of the book's table of contents in the body, in order.
 fn locate_by_contents(lines: &[String], warnings: &mut Vec<String>) -> Option<Vec<WorkStart>> {
-    let (titles, mut from) = read_book_contents(lines)?;
+    let (titles, mut from) = works_contents(lines)?;
     let mut starts = Vec::new();
     for title in titles {
         match title_line(lines, from, &title) {
@@ -433,6 +433,14 @@ fn work_before_byline(lines: &[String], i: usize) -> Option<WorkStart> {
 /// A title line is non-blank and preceded by at least `n` blank lines (or the start of text).
 fn preceded_by_blanks(lines: &[String], i: usize, n: usize) -> bool {
     !lines[i].trim().is_empty() && (1..=n).all(|k| i < k || lines[i - k].trim().is_empty())
+}
+
+/// The book's list of works. A single play's file has only the play's own contents (ACT I, Scene I…), which
+/// lists no works.
+fn works_contents(lines: &[String]) -> Option<(Vec<String>, usize)> {
+    let (titles, from) = read_book_contents(lines)?;
+    let play_contents = titles.first().is_some_and(|t| parse_heading(t).is_some());
+    (!play_contents).then_some((titles, from))
 }
 
 /// Reads the titles listed under the first "Contents" line. The list ends where
