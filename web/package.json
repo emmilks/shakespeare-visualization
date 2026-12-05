@@ -38,7 +38,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
     "@eslint/js": "^9.39.5",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@types/d3": "^7.4.3",
     "@vitest/coverage-v8": "^4.1.12",
     "crap4ts": "^1.0.1",
