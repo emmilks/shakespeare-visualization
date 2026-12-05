@@ -1362,13 +1362,17 @@ fn inline_after_text(before: &str) -> bool {
 /// Lines after which a `[` that doesn't close within its paragraph stops being a direction.
 const UNCLOSED_BRACKET_LINES: usize = 4;
 
+/// Most lines a bracketed direction spans. The look-ahead stops there, so a text full of `[`
+/// in one long paragraph is not scanned to the paragraph's end for every bracket.
+const MAX_BRACKET_LINES: usize = 40;
+
 /// How many lines the bracket opened on line `line` spans (`rest` is its text there), if its
-/// `]` comes before the paragraph ends (a blank line).
+/// `]` comes before the paragraph ends (a blank line) and within [`MAX_BRACKET_LINES`].
 fn bracket_span(lines: &[String], line: usize, rest: &str) -> Option<usize> {
     if rest.contains(']') {
         return Some(1);
     }
-    let mut paragraph = lines.get(line + 1..)?.iter().take_while(|l| !l.trim().is_empty());
+    let mut paragraph = lines.get(line + 1..)?.iter().take(MAX_BRACKET_LINES - 1).take_while(|l| !l.trim().is_empty());
     paragraph.position(|l| l.contains(']')).map(|i| i + 2)
 }
 

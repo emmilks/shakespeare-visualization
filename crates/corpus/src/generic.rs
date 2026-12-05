@@ -200,8 +200,10 @@ fn after_contents(lines: &[String], mut found: Vec<usize>) -> Vec<usize> {
     let norm = |i: usize| lines[i].trim().trim_end_matches('.').to_uppercase();
     let first = found.first().map(|&i| norm(i));
     let Some(again) = found.iter().skip(1).position(|&i| Some(norm(i)) == first) else { return found };
+    // `found` is sorted, so membership is a binary search: a crafted text can have many headings.
     let listed = &found[..=again];
-    let other_lines = (listed[0]..found[again + 1]).filter(|&i| !blank(lines, i) && !listed.contains(&i)).count();
+    let other_lines =
+        (listed[0]..found[again + 1]).filter(|&i| !blank(lines, i) && listed.binary_search(&i).is_err()).count();
     if other_lines <= listed.len() {
         found.drain(..=again);
     }
