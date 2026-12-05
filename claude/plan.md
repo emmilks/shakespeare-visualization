@@ -18,7 +18,7 @@ idea of generalizing to other texts.
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 175 Rust (incl. 31 for `ingest`), 9 WASM, 98 Vitest, 4 Playwright; update them
+repo root. Current test counts: 175 Rust (incl. 31 for `ingest`), 9 WASM, 101 Vitest, 7 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -133,7 +133,8 @@ Things to know:
   and the pinned test texts, with real-text tests, locally and in CI. Step 5 done: `Explorer::from_text` and the
   worker's `load_text` / `use_shakespeare` requests (`api.loadText`, `api.useShakespeare`). Step 6 done: "Open a
   text…" and "Back to Shakespeare" on the page. Step 7 done: an uploaded text's dashboard counts by section and
-  by position in the text. 175 Rust (incl. 31 for `ingest`), 9 WASM, 98 Vitest, 4 Playwright tests.
+  by position in the text. Step 8 done: a strict Content-Security-Policy, and a test that no text from a file is
+  rendered as HTML. 175 Rust (incl. 31 for `ingest`), 9 WASM, 101 Vitest, 7 Playwright tests.
 - Next: the remaining steps of "Generalizing to any text"; then see "Later" (deploy job when going public).
 
 ## Generalizing to any text
@@ -208,7 +209,15 @@ Steps, one commit each:
    all"), lines placed by section name, and in "More statistics" "Position in the text" without "Who says it" or
    "Over time". A zero rate draws no bar.
 8. A strict Content-Security-Policy (`<meta>`; no inline script or `eval`, `wasm-unsafe-eval` for the module) and a
-   check that nothing renders uploaded text as HTML.
+   check that nothing renders uploaded text as HTML. Done: `index.html` sets `default-src 'none'; script-src 'self';
+   style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none';
+   form-action 'none'`. Inline styles stay (Vite's dev CSS, bar widths, Observable Plot); no file text goes into a
+   style. `wasm-unsafe-eval` turned out not to be needed: the worker, which compiles the WASM, takes its policy from
+   its own response, not from the page's `<meta>`; a host that sends a CSP header for the worker must allow it.
+   `e2e/csp.spec.ts`: the app (charts, radial layout, opening Frankenstein) runs with no violation in dev; an
+   injected inline script and an outside image are blocked; the build was checked the same way with `vite preview`
+   (launch entry "web-build"). `test/no-html.test.ts` puts markup in every string of the results and renders every
+   view that builds HTML; it found the search text unescaped in two "More statistics" subtitles (fixed).
 9. Docs: README, this plan, CLAUDE.md.
 
 Assumed: English texts (the tokenizer's elision rules stay; other scripts are counted but not specially handled).
