@@ -52,6 +52,33 @@ describe("Dashboard", () => {
     expect(el.querySelector(".notice")).not.toBeNull();
   });
 
+  it("shows the corpus's most frequent words when nothing is searched, and searches one when clicked", () => {
+    const { el, dash, search, click } = setup();
+    dash.show(null, false);
+    const rows = () => [...el.querySelectorAll("#p-top .bar-list li")];
+    expect(el.querySelector("#p-top h2")!.textContent).toBe("Most frequent words");
+    expect(el.querySelector("#p-top .sub")!.textContent).toBe("Occurrences per 10,000 words (spoken text)");
+    expect(rows().map((r) => r.querySelector(".bl-label")!.textContent)).toEqual([
+      "the 27,000 times",
+      "and 26,000 times",
+      "i 25,000 times",
+      "to 24,000 times",
+      "of 23,000 times",
+    ]);
+    expect(rows()[0].querySelector(".bl-val")!.textContent).toBe("331.7");
+    expect(rows()[0].getAttribute("title")).toBe("the: 27,000 occurrences, 331.7 per 10,000 words");
+    click("#p-top [data-word='and']");
+    expect(search).toHaveBeenCalledWith("and");
+    // With stage text: that mode's words. After a miss too. Without a summary: just the notice.
+    dash.show(notFound(), true);
+    expect(rows()).toHaveLength(1);
+    expect(el.querySelector("#p-top .sub")!.textContent).toBe("Occurrences per 10,000 words (all text)");
+    dash.setSummary({ ...summary(), top_words: [[], []] });
+    dash.show(null, false);
+    expect(el.querySelector("#p-top")).toBeNull();
+    expect(el.querySelector(".notice")).not.toBeNull();
+  });
+
   it("shows collocate chips that search their word", () => {
     const { el, dash, search, click } = setup();
     dash.show(stats(), false);

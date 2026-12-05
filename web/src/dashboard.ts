@@ -5,7 +5,7 @@
 
 import type { Api } from "./api";
 import { cap, esc, fmt, fmt1, place, plural } from "./format";
-import type { Genre, Kwic, KwicEntry, NotFound, SectionCount, Stats, Summary, WorkInfo } from "./types";
+import type { Genre, Kwic, KwicEntry, NotFound, SectionCount, Stats, Summary, TopWord, WorkInfo } from "./types";
 import { barList, panel, type BarItem } from "./widgets";
 
 export interface DashboardEvents {
@@ -104,7 +104,16 @@ export class Dashboard {
     this.stats = result?.found ? result : null;
     this.el.scrollTop = 0;
     if (this.stats) this.showStats(this.stats);
-    else this.el.innerHTML = emptyNotice(this.isBook());
+    else this.el.innerHTML = emptyNotice(this.isBook()) + this.topWords();
+  }
+
+  /** The corpus's most frequent words, with their count and rate; a click searches one. */
+  private topWords(): string {
+    const m = Number(this.stage);
+    const words = this.summary?.top_words[m] ?? [];
+    if (!words.length) return "";
+    const sub = `Occurrences per 10,000 words (${["spoken text", "all text"][m]})`;
+    return panel("top", "Most frequent words", sub, barList(words.map(topWordBar), ""));
   }
 
   /** An uploaded text: one work, counted section by section, without speakers or genres. */
@@ -327,6 +336,17 @@ function workBar(r: WorkRow): BarItem {
     display: fmt1(r.per10k),
     title: `${r.work.title} (${cap(r.work.genre)}${r.work.year ? `, ${r.work.year}` : ""}): ${plural(r.count, "occurrence")}, ${fmt1(r.per10k)} per 10,000 words`,
     color: genreColor(r.work.genre),
+  };
+}
+
+function topWordBar(t: TopWord): BarItem {
+  return {
+    label: t.word,
+    sub: plural(t.count, "time"),
+    value: t.per_10k,
+    display: fmt1(t.per_10k),
+    title: `${t.word}: ${plural(t.count, "occurrence")}, ${fmt1(t.per_10k)} per 10,000 words`,
+    word: t.word,
   };
 }
 

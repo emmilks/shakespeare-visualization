@@ -66,6 +66,23 @@ test("opens Frankenstein, searches it, and goes back to Shakespeare", async ({ p
   expect(errors).toEqual([]);
 });
 
+test("names Frankenstein's author and its most frequent words before a search", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto("/?w=");
+  const top = page.locator("#p-top li");
+  await expect(top.first()).toHaveAttribute("title", /^the: [\d,]+ occurrences, [\d.]+ per 10,000 words$/);
+  await open(page, "pg84.txt", readFileSync(FRANKENSTEIN));
+  await expect(page.locator("#info")).toHaveText(
+    "75,012 words · 7,072 distinct · Frankenstein by Mary Wollstonecraft Shelley (spoken text). " +
+      "Type a word or prefix, or click a branch.",
+  );
+  await expect(top).toHaveCount(5);
+  await expect(top.first()).toHaveAttribute("title", "the: 4,194 occurrences, 559.1 per 10,000 words");
+  await top.nth(1).getByRole("button").click();
+  await expect(page.locator("#info")).toContainText("and · 2,976 occurrences");
+  expect(errors).toEqual([]);
+});
+
 test("refuses files that aren't plain text and shows markup only as text", async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto("/?w=love");

@@ -66,6 +66,10 @@ describe("text from a file is never HTML", () => {
       document.body.replaceChildren(el);
       const dash = new Dashboard(el, api as unknown as Api, { search: vi.fn() });
       dash.setSummary(poisoned(s));
+      // Nothing searched: the most frequent words.
+      dash.show(null, false);
+      expect(el.querySelectorAll("#p-top li")).toHaveLength(5);
+      expectText(el);
       dash.show(poisoned(stats({ by_section: sections(3), unique_work: "A Tale" })), false);
       await vi.waitFor(() => expect(el.querySelector("#more .plot svg")).not.toBeNull());
       await settle();
