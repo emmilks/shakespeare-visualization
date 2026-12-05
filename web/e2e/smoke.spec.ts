@@ -106,3 +106,13 @@ test("the trie's legend stays above the dashboard in short and narrow windows", 
     expect(dash.y, `${size.width}×${size.height}`).toBeGreaterThanOrEqual(legend.y + legend.height - 0.5);
   }
 });
+
+test("the corpus's most frequent words are on the dashboard with a word searched", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#info")).toContainText("love · ");
+  const top = page.locator("#p-top li");
+  await expect(top).toHaveCount(5);
+  await expect(top.first()).toHaveAttribute("title", "lord: 2,745 occurrences, 31 per 10,000 words");
+  await top.first().getByRole("button").click();
+  await expect(page.locator("#info")).toContainText("lord · 2,745 occurrences");
+});

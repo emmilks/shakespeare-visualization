@@ -81,6 +81,16 @@ describe("Dashboard", () => {
     expect(el.querySelector(".notice")).not.toBeNull();
   });
 
+  it("keeps the most frequent words below the places after a search", () => {
+    const { el, dash, search, click } = setup();
+    dash.show(stats(), false);
+    const ids = [...el.querySelectorAll(".panel, details")].map((p) => p.id);
+    expect(ids.slice(-3)).toEqual(["p-works", "p-top", "more"]);
+    expect(el.querySelectorAll("#p-top li")).toHaveLength(5);
+    click("#p-top [data-word='i']");
+    expect(search).toHaveBeenCalledWith("i");
+  });
+
   it("shows collocate chips that search their word", () => {
     const { el, dash, search, click } = setup();
     dash.show(stats(), false);

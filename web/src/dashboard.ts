@@ -107,7 +107,10 @@ export class Dashboard {
     else this.el.innerHTML = emptyNotice(this.isBook()) + this.topWords();
   }
 
-  /** The corpus's most frequent words without function words, with their count and rate; a click searches one. */
+  /**
+   * The corpus's most frequent words without function words, with their count and rate; a click searches one. Shown
+   * with or without a search.
+   */
   private topWords(): string {
     const m = Number(this.stage);
     const words = this.summary?.top_words[m] ?? [];
@@ -127,6 +130,7 @@ export class Dashboard {
       this.chips(s),
       panel("lines", "In context", "", `<div class="lines"><p class="empty">Loading lines…</p></div>`),
       panel("works", this.isBook() ? "By section" : "Where it’s used", this.placesSub(s), this.places(s)),
+      this.topWords(),
       moreArea(open),
     ].join("");
     const more = this.el.querySelector<HTMLDetailsElement>("#more");

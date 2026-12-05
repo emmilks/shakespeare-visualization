@@ -20,7 +20,7 @@ deploy job (and maybe a bundle-size check) when going public, and optional speak
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 180 Rust (incl. 31 for `ingest`), 9 WASM, 104 Vitest, 10 Playwright; update them
+repo root. Current test counts: 180 Rust (incl. 31 for `ingest`), 9 WASM, 105 Vitest, 11 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -147,8 +147,9 @@ Things to know:
   the dashboard shows "Most frequent words" with their occurrences and rate per 10,000 words (click one to search
   it). Then the translator too (a book's `Translator:` line, `corpus.bin` format version 6): "The Iliad by Homer,
   translated by Samuel Butler". Fixed: below 1100px the trie area had a fixed 72vh height, so in short windows the
-  legend spilled under the dashboard; 72vh is now a minimum (Playwright checks three window sizes). 180 Rust (incl.
-  31 for `ingest`), 9 WASM, 104 Vitest, 10 Playwright tests.
+  legend spilled under the dashboard; 72vh is now a minimum (Playwright checks three window sizes). "Most frequent
+  words" first showed only with an empty search, and the page opens on "love", so it went unseen; it is now always
+  shown, below the places. 180 Rust (incl. 31 for `ingest`), 9 WASM, 105 Vitest, 11 Playwright tests.
 - Next: see "Later" (deploy job when going public).
 
 ## Generalizing to any text
