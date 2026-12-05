@@ -124,8 +124,8 @@ and the layout toggle switches between a horizontal and a radial tree. One line 
 header's `Author:` line), and the dashboard lists the 5 most frequent words (leaving out function words such as "the"
 and "and", like "Often near") with their occurrences and rate per 10,000 words. Beside it (below on narrow screens)
 the dashboard shows the words it is often near, five lines from different works (with "Show all lines" for the full,
-paged concordance) and the works that use it most. Speakers, position in the play, use over time and the rank–frequency curve are under
-"More statistics". Click any word to search it. The URL keeps the state:
+paged concordance) and the works that use it most. Speakers, position in the play, use over time and the
+rank–frequency curve are under "More statistics". Click any word to search it. The URL keeps the state:
 `?w=love&stage=0&layout=h`.
 
 **Open a text…** explores a plain text file of your own instead (`.txt`, UTF-8, up to 15 MB): a Project Gutenberg

@@ -140,11 +140,11 @@ Things to know:
   files are hostile"). 175 Rust (incl. 31 for `ingest`), 9 WASM, 101 Vitest, 7 Playwright tests.
 - Author and top words (2026-12-05, at the user's request): each work records its author (Shakespeare for his
   works, a book's Gutenberg `Author:` line; `corpus.bin` format version 5) and the summary carries the 5 most frequent
-  words per mode, without the function words "Often near" also leaves out (`STOPWORDS`; at the user's request:
-  Shakespeare's are lord, love, like, one, man). Before a search the line above the trie names the author ("44 works by William Shakespeare",
-  "Frankenstein by Mary Wollstonecraft Shelley"), as does an opened file's status line, and the dashboard shows "Most
-  frequent words" with their occurrences and rate per 10,000 words (click one to search it). 178 Rust (incl. 31 for
-  `ingest`), 9 WASM, 103 Vitest, 8 Playwright tests.
+  words per mode, without the function words "Often near" also leaves out (`STOPWORDS`, also at the user's request;
+  Shakespeare's are lord, love, like, one, man). Before a search the line above the trie names the author ("44 works
+  by William Shakespeare", "Frankenstein by Mary Wollstonecraft Shelley"), as does an opened file's status line, and
+  the dashboard shows "Most frequent words" with their occurrences and rate per 10,000 words (click one to search
+  it). 178 Rust (incl. 31 for `ingest`), 9 WASM, 103 Vitest, 8 Playwright tests.
 - Next: see "Later" (deploy job when going public).
 
 ## Generalizing to any text
