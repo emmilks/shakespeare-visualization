@@ -134,6 +134,24 @@ jobs:
         working-directory: .
         run: cargo run --release -p ingest -- --input data/raw/pg100.txt --no-dump
 
+      # The real-text tests read the Iliad, the Odyssey, Frankenstein, Hamlet and the Sonnets. Their
+      # SHA-256 pins live in crates/ingest/src/texts.rs, which keys the cache; `ingest --text all`
+      # downloads any that are missing and checks every file against its pin.
+      - name: Cache the pinned test texts
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/raw/pg2199.txt
+            data/raw/pg1727.txt
+            data/raw/pg84.txt
+            data/raw/pg1524.txt
+            data/raw/pg1041.txt
+          key: texts-${{ hashFiles('crates/ingest/src/texts.rs') }}
+
+      - name: Download and check the pinned test texts
+        working-directory: .
+        run: cargo run --release -p ingest -- --text all --no-dump
+
       - name: Rust and WASM tests
         run: npm run test:rust
 
