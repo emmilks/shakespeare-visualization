@@ -3,7 +3,8 @@
 //!
 //! Sources are tried in order. For eBook #100, the MIT OpenCourseWare copy is the 1994
 //! Gutenberg edition (Etext #100); it is a fallback for when gutenberg.org is unavailable.
-//! The URL actually used is recorded next to the text (`pg100.source.txt`).
+//! The URL actually used is recorded next to the text (`pg100.source.txt`). A pinned text
+//! (see `texts`) must have its SHA-256, both when it is downloaded and when it is already there.
 //!
 //! Nothing is retried on purpose: during Gutenberg maintenance the server answers
 //! 503 with a Retry-After long enough to look like a hang. Instead every attempt has
@@ -14,7 +15,8 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
+use sha2::{Digest, Sha256};
 
 const URLS: &[&str] = &[
     "https://www.gutenberg.org/cache/epub/100/pg100.txt",
@@ -32,10 +34,12 @@ pub struct Wanted<'a> {
     pub urls: &'a [&'static str],
     /// Smallest plausible size; anything smaller is an error page.
     pub min_bytes: u64,
+    /// The SHA-256 (lowercase hex) the file must have, if it is pinned.
+    pub sha256: Option<&'a str>,
 }
 
 /// The complete works of Shakespeare (eBook #100).
-pub const COMPLETE_WORKS: Wanted = Wanted { urls: URLS, min_bytes: MIN_BYTES };
+pub const COMPLETE_WORKS: Wanted = Wanted { urls: URLS, min_bytes: MIN_BYTES, sha256: None };
 
 /// Largest download accepted (the complete works are about 5.5 MB).
 const MAX_BYTES: u64 = 50_000_000;
@@ -48,12 +52,34 @@ fn host(url: &str) -> &str {
 /// inner one means that this source failed.
 type Fetch<'a> = dyn FnMut(&str, &Path) -> std::io::Result<Result<(), String>> + 'a;
 
-/// Downloads the `wanted` text to `path` unless it is already there (or `refresh` is set).
+/// Downloads the `wanted` text to `path` unless it is already there (or `refresh` is set). A text
+/// already there must match its pin.
 pub fn ensure(path: &Path, wanted: &Wanted, refresh: bool) -> Result<()> {
-    if path.exists() && !refresh {
-        return Ok(());
+    if !path.exists() || refresh {
+        return download(path, wanted, &mut http_get);
     }
-    download(path, wanted, &mut http_get)
+    if let Err(why) = check_pin(path, wanted) {
+        bail!("{} {why}\nDelete it or run with --refresh to download it again.", path.display());
+    }
+    Ok(())
+}
+
+/// The SHA-256 of the file at `path`, in lowercase hex.
+pub fn sha256_hex(path: &Path) -> io::Result<String> {
+    let digest = Sha256::digest(fs::read(path)?);
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Whether the file at `path` has the `wanted` SHA-256 (any file does when nothing is pinned).
+fn check_pin(path: &Path, wanted: &Wanted) -> std::result::Result<(), String> {
+    let Some(pin) = wanted.sha256 else { return Ok(()) };
+    let got = sha256_hex(path).map_err(|e| format!("could not be read: {e}"))?;
+    if got != pin {
+        return Err(format!(
+            "has SHA-256 {got}, not the pinned {pin} (Gutenberg may have revised the text: update the pin and the tests)"
+        ));
+    }
+    Ok(())
 }
 
 /// Downloads `url` into `out` with hard time limits (see the module docs). Redirects are
@@ -181,7 +207,7 @@ fn fetch_part(url: &str, path: &Path, tmp: &Path, wanted: &Wanted, fetch: &mut F
             path.display()
         )
     })?;
-    Ok(fetched.and_then(|()| complete_size(tmp, wanted)))
+    Ok(fetched.and_then(|()| complete_size(tmp, wanted)).and_then(|size| check_pin(tmp, wanted).map(|()| size)))
 }
 
 /// The size of the downloaded file, or why it can't be the wanted text.
@@ -208,7 +234,33 @@ mod tests {
     use crate::test_support::temp_dir;
 
     const URLS: &[&str] = &["https://a.test/1", "https://a.test/2", "https://b.test/3"];
-    const WANTED: Wanted = Wanted { urls: URLS, min_bytes: MIN_BYTES };
+    const WANTED: Wanted = Wanted { urls: URLS, min_bytes: MIN_BYTES, sha256: None };
+    /// The SHA-256 of "abc".
+    const ABC: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    #[test]
+    fn a_pinned_download_must_have_its_hash() {
+        let tmp = temp_dir("download-pin");
+        let path = tmp.path().join("pg1.txt");
+        let pinned = Wanted { urls: URLS, min_bytes: 3, sha256: Some(ABC) };
+        let mut wrong_then_right =
+            |url: &str, out: &Path| fs::write(out, if url.contains("a.test") { "abd" } else { "abc" }).map(Ok);
+        download(&path, &pinned, &mut wrong_then_right).expect("the second host has the pinned file");
+        assert_eq!(sha256_hex(&path).expect("saved"), ABC);
+        ensure(&path, &pinned, false).expect("already there and pinned");
+        fs::write(&path, "abd").unwrap();
+        let err = ensure(&path, &pinned, false).unwrap_err().to_string();
+        assert!(
+            err.contains(
+                "has SHA-256 a52d159f262b2c6ddb724a61840befc36eb30c88877a4030b65cbe86298449c9, not the pinned"
+            ),
+            "{err}"
+        );
+        assert!(err.ends_with("run with --refresh to download it again."), "{err}");
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(check_pin(&path, &pinned).unwrap_err().starts_with("could not be read"));
+    }
 
     /// A fetcher that answers from a list of outcomes (`Some(bytes)` writes a file of that
     /// size, `None` fails like an HTTP error) and records the URLs it was asked for.

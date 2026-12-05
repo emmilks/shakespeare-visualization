@@ -9,6 +9,7 @@ license.workspace = true
 anyhow = "1.0.105"
 bpaf = "0.9.29"
 corpus = { path = "../corpus" }
+sha2 = "0.11.3"
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]

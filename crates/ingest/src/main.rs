@@ -3,6 +3,9 @@
 //! ```text
 //! cargo run -p ingest                       download (once), segment, write data/debug/ and web/public/corpus.bin
 //!     [--refresh] [--input PATH] [--no-dump]
+//! cargo run -p ingest -- --text NAME        download (once) and check a pinned test text (iliad, odyssey,
+//!     [--refresh] [--no-dump]               frankenstein, hamlet, sonnets or all), build it as an upload
+//!                                           is built and write data/debug/NAME/; corpus.bin is not touched
 //! cargo run -p ingest -- stats WORD         dashboard numbers for a word or prefix, from corpus.bin
 //!     [--stage] [--json] [--kwic N]
 //! cargo run -p ingest -- complete PREFIX    most frequent words starting with PREFIX
@@ -14,6 +17,7 @@
 mod download;
 mod report;
 mod stats_cmd;
+mod texts;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -21,7 +25,7 @@ use std::time::Instant;
 
 use anyhow::{anyhow, Context, Result};
 use bpaf::{construct, long, positional, OptionParser, ParseFailure, Parser};
-use corpus::{Corpus, Index};
+use corpus::{build_checked, Corpus, Index};
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -30,6 +34,12 @@ enum Command {
     Build {
         refresh: bool,
         input: Option<PathBuf>,
+        dump: bool,
+    },
+    /// `--text NAME`: build pinned test texts.
+    Texts {
+        name: String,
+        refresh: bool,
         dump: bool,
     },
     Stats(stats_cmd::StatsArgs),
@@ -68,12 +78,28 @@ fn complete_command() -> impl Parser<Command> {
         .command("complete")
 }
 
+fn refresh() -> impl Parser<bool> {
+    long("refresh").help("Download the text again even if it is there").switch()
+}
+
+fn no_dump() -> impl Parser<bool> {
+    long("no-dump").help("Don't write the debug dump to data/debug/").switch()
+}
+
+/// `--text NAME [--refresh] [--no-dump]`
+fn texts_command() -> impl Parser<Command> {
+    let help = "Build a pinned test text instead: iliad, odyssey, frankenstein, hamlet, sonnets or all";
+    let name = long("text").help(help).argument::<String>("NAME");
+    let (refresh, no_dump) = (refresh(), no_dump());
+    construct!(name, refresh, no_dump).map(|(name, refresh, no_dump)| Command::Texts { name, refresh, dump: !no_dump })
+}
+
 /// No command: `[--refresh] [--input PATH] [--no-dump]`
 fn build_command() -> impl Parser<Command> {
-    let refresh = long("refresh").help("Download the text again even if it is there").switch();
+    let refresh = refresh();
     let input = long("input").help("Read this text instead of data/raw/pg100.txt").argument::<PathBuf>("PATH");
     let input = input.optional();
-    let no_dump = long("no-dump").help("Don't write the debug dump to data/debug/").switch();
+    let no_dump = no_dump();
     construct!(refresh, input, no_dump).map(|(refresh, input, no_dump)| Command::Build {
         refresh,
         input,
@@ -85,8 +111,9 @@ fn build_command() -> impl Parser<Command> {
 fn parser() -> OptionParser<Command> {
     let stats = stats_command();
     let complete = complete_command();
+    let texts = texts_command();
     let build = build_command();
-    construct!([stats, complete, build])
+    construct!([stats, complete, texts, build])
         .to_options()
         .descr("Build the Shakespeare corpus (no command) or query it from the terminal.")
         .footer("Use --release for speed: cargo run --release -p ingest -- stats love")
@@ -132,6 +159,7 @@ fn run(root: &Path, args: &[String]) -> Result<()> {
     match parse_args(args).map_err(|e| anyhow!(e))? {
         Command::Help(text) => println!("{text}"),
         Command::Build { refresh, input, dump } => build(root, refresh, input, dump)?,
+        Command::Texts { name, refresh, dump } => build_texts(root, &name, refresh, dump)?,
         Command::Stats(a) => println!("{}", stats_cmd::run_stats(&load_index(root)?, &a)),
         Command::Complete { prefix, stage } => {
             println!("{}", stats_cmd::run_complete(&load_index(root)?, &prefix, stage))
@@ -164,20 +192,49 @@ fn build(root: &Path, refresh: bool, input: Option<PathBuf>, dump: bool) -> Resu
     write_outputs(root, &corpus, &summary, dump)
 }
 
+/// Builds the pinned texts `name` stands for (one, or `all`).
+fn build_texts(root: &Path, name: &str, refresh: bool, dump: bool) -> Result<()> {
+    for text in texts::select(name)? {
+        build_text(root, text, refresh, dump)?;
+    }
+    Ok(())
+}
+
+/// Downloads (if needed) and checks the pinned `text`, builds it the way an upload is built, prints its summary
+/// and writes its debug dump to `data/debug/NAME/` (if asked).
+fn build_text(root: &Path, text: &texts::PinnedText, refresh: bool, dump: bool) -> Result<()> {
+    let path = root.join("data").join("raw").join(text.file_name());
+    download::ensure(&path, &text.wanted(), refresh)?;
+    let corpus = read_checked(&path)?;
+    let summary = report::summary(&corpus);
+    println!("{summary}");
+    let dir = root.join("data").join("debug").join(text.name);
+    if dump {
+        write_debug_dump(&dir, &corpus, &summary)?;
+    }
+    Ok(())
+}
+
+/// The file at `path`, read and built like an upload (`corpus::build_checked`).
+fn read_checked(path: &Path) -> Result<Corpus> {
+    let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    build_checked(&bytes).with_context(|| format!("building {}", path.display()))
+}
+
 /// Writes the debug dump (if asked) and `corpus.bin`, then proves the file loads and
 /// indexes before anything depends on it.
 fn write_outputs(root: &Path, corpus: &Corpus, summary: &str, dump: bool) -> Result<()> {
     if dump {
-        write_debug_dump(root, corpus, summary)?;
+        write_debug_dump(&root.join("data").join("debug"), corpus, summary)?;
     }
     let encoded = corpus.to_bytes();
     write_bin(&bin_path(root), &encoded)?;
     reload(&encoded)
 }
 
-fn write_debug_dump(root: &Path, corpus: &Corpus, summary: &str) -> Result<()> {
-    let dir = root.join("data").join("debug");
-    report::write_dump(corpus, summary, &dir).context("writing debug dump")?;
+/// Writes the summary and one file per work to `dir`.
+fn write_debug_dump(dir: &Path, corpus: &Corpus, summary: &str) -> Result<()> {
+    report::write_dump(corpus, summary, dir).context("writing debug dump")?;
     println!("Debug dump written to {}", dir.display());
     Ok(())
 }
@@ -277,6 +334,14 @@ mod tests {
             parse("--refresh --input x.txt --no-dump"),
             Ok(Command::Build { refresh: true, input: Some("x.txt".into()), dump: false })
         );
+        assert_eq!(
+            parse("--text all --no-dump"),
+            Ok(Command::Texts { name: "all".into(), refresh: false, dump: false })
+        );
+        assert_eq!(
+            parse("--refresh --text iliad"),
+            Ok(Command::Texts { name: "iliad".into(), refresh: true, dump: true })
+        );
         assert_eq!(parse("stats love"), Ok(stats("love", false, false, 10)));
         assert_eq!(parse("stats --kwic 3 love --stage --json"), Ok(stats("love", true, true, 3)));
         assert_eq!(parse("complete lov --stage"), Ok(Command::Complete { prefix: "lov".into(), stage: true }));
@@ -324,6 +389,32 @@ mod tests {
         assert!(ix.corpus.seg.works.len() >= 3);
         assert!(bin_path(root).exists());
         assert!(!root.join("data/debug").exists(), "no dump when building for a query");
+    }
+
+    /// A pinned text whose file the test writes, so nothing is downloaded.
+    fn pinned(name: &'static str, sha256: &'static str) -> texts::PinnedText {
+        texts::PinnedText { name, ebook: 1, url: "https://a.test/1/pg1.txt", sha256 }
+    }
+
+    #[test]
+    fn builds_a_pinned_text_like_an_upload() {
+        let tmp = temp_dir("text");
+        let root = tmp.path();
+        let raw = root.join("data").join("raw");
+        std::fs::create_dir_all(&raw).unwrap();
+        std::fs::write(raw.join("pg1.txt"), "abc").unwrap();
+        let abc = pinned("abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        build_text(root, &abc, false, true).expect("built");
+        assert!(root.join("data/debug/abc/summary.txt").exists());
+        assert!(!bin_path(root).exists(), "corpus.bin is not touched");
+        // A text the upload checks refuse is an error that names the file.
+        std::fs::write(raw.join("pg1.txt"), "\0").unwrap();
+        let nul = pinned("nul", "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d");
+        let err = format!("{:#}", build_text(root, &nul, false, false).unwrap_err());
+        assert!(
+            err.starts_with("building ") && err.ends_with("control character U+0000: this is not a plain text file.")
+        );
+        assert!(run(root, &args("--text beowulf")).is_err());
     }
 
     #[test]
