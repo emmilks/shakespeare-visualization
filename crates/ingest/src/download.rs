@@ -1,9 +1,9 @@
-//! One-time download of eBook #100 with `ureq` (a small blocking HTTP client, with
-//! rustls for HTTPS).
+//! One-time download of a text with `ureq` (a small blocking HTTP client, with rustls for
+//! HTTPS): eBook #100 by default.
 //!
-//! Sources are tried in order. The MIT OpenCourseWare copy is the 1994 Gutenberg
-//! edition (Etext #100); it is a fallback for when gutenberg.org is unavailable.
-//! The URL actually used is recorded next to the text in `pg100.source.txt`.
+//! Sources are tried in order. For eBook #100, the MIT OpenCourseWare copy is the 1994
+//! Gutenberg edition (Etext #100); it is a fallback for when gutenberg.org is unavailable.
+//! The URL actually used is recorded next to the text (`pg100.source.txt`).
 //!
 //! Nothing is retried on purpose: during Gutenberg maintenance the server answers
 //! 503 with a Retry-After long enough to look like a hang. Instead every attempt has
@@ -27,11 +27,18 @@ const USER_AGENT: &str = "shakespeare-visualization/0.1 (personal project; one-t
 /// Smallest plausible size of the complete works; anything smaller is an error page.
 const MIN_BYTES: u64 = 1_000_000;
 
+/// What to download: the sources, in order, and how a complete file is recognized.
+pub struct Wanted<'a> {
+    pub urls: &'a [&'static str],
+    /// Smallest plausible size; anything smaller is an error page.
+    pub min_bytes: u64,
+}
+
+/// The complete works of Shakespeare (eBook #100).
+pub const COMPLETE_WORKS: Wanted = Wanted { urls: URLS, min_bytes: MIN_BYTES };
+
 /// Largest download accepted (the complete works are about 5.5 MB).
 const MAX_BYTES: u64 = 50_000_000;
-
-/// The source to fetch by hand when every download fails.
-const MANUAL_URL: &str = URLS[URLS.len() - 1];
 
 fn host(url: &str) -> &str {
     url.split("://").nth(1).unwrap_or(url).split('/').next().unwrap_or(url)
@@ -41,12 +48,12 @@ fn host(url: &str) -> &str {
 /// inner one means that this source failed.
 type Fetch<'a> = dyn FnMut(&str, &Path) -> std::io::Result<Result<(), String>> + 'a;
 
-/// Downloads the text to `path` unless it is already there (or `refresh` is set).
-pub fn ensure(path: &Path, refresh: bool) -> Result<()> {
+/// Downloads the `wanted` text to `path` unless it is already there (or `refresh` is set).
+pub fn ensure(path: &Path, wanted: &Wanted, refresh: bool) -> Result<()> {
     if path.exists() && !refresh {
         return Ok(());
     }
-    download(path, URLS, &mut http_get)
+    download(path, wanted, &mut http_get)
 }
 
 /// Downloads `url` into `out` with hard time limits (see the module docs). Redirects are
@@ -70,19 +77,25 @@ fn http_get(url: &str, out: &Path) -> io::Result<Result<(), String>> {
 
 /// Tries each source in turn until one gives a plausible file; once a host fails, its
 /// other URLs are skipped.
-fn download(path: &Path, urls: &[&'static str], fetch: &mut Fetch) -> Result<()> {
+fn download(path: &Path, wanted: &Wanted, fetch: &mut Fetch) -> Result<()> {
     let tmp = temp_path(path)?;
-    let mut sources = Sources { path, tmp: &tmp, fetch, errors: Vec::new(), failed_hosts: Vec::new() };
-    if sources.try_all(urls)? {
+    let mut sources = Sources { path, tmp: &tmp, wanted, fetch, errors: Vec::new(), failed_hosts: Vec::new() };
+    if sources.try_all()? {
         return Ok(());
     }
     let errors = sources.errors;
     remove_part(&tmp)?;
     Err(anyhow!(
-        "all download sources failed:\n  {}\nDownload {MANUAL_URL} by hand and save it as {}",
+        "all download sources failed:\n  {}\nDownload {} by hand and save it as {}",
         errors.join("\n  "),
+        manual_url(wanted),
         path.display()
     ))
+}
+
+/// The source to fetch by hand when every download fails: the last one.
+fn manual_url(wanted: &Wanted) -> &'static str {
+    wanted.urls.last().copied().unwrap_or("the text")
 }
 
 /// Where downloads are written until complete, next to `path` (its folder is created).
@@ -108,6 +121,7 @@ fn remove_part(tmp: &Path) -> Result<()> {
 struct Sources<'a, 'f> {
     path: &'a Path,
     tmp: &'a Path,
+    wanted: &'a Wanted<'a>,
     fetch: &'a mut Fetch<'f>,
     /// One line per failed source.
     errors: Vec<String>,
@@ -116,8 +130,8 @@ struct Sources<'a, 'f> {
 
 impl Sources<'_, '_> {
     /// Tries the URLs in order until one is saved; whether one was.
-    fn try_all(&mut self, urls: &[&'static str]) -> Result<bool> {
-        for &url in urls {
+    fn try_all(&mut self) -> Result<bool> {
+        for &url in self.wanted.urls {
             if self.try_source(url)? {
                 return Ok(true);
             }
@@ -143,7 +157,7 @@ impl Sources<'_, '_> {
     fn attempt(&mut self, url: &str) -> Result<bool> {
         // stdout is line-buffered, so this line shows before the download starts.
         println!("Downloading {url} ...");
-        match fetch_part(url, self.path, self.tmp, self.fetch)? {
+        match fetch_part(url, self.path, self.tmp, self.wanted, self.fetch)? {
             Ok(size) => save(url, self.path, self.tmp, size).map(|()| true),
             Err(why) => {
                 println!("  {why}; trying the next source");
@@ -155,24 +169,25 @@ impl Sources<'_, '_> {
 }
 
 /// Fetches `url` into `tmp`: its size, or why this source failed (an error, or too small to be the text).
-fn fetch_part(url: &str, path: &Path, tmp: &Path, fetch: &mut Fetch) -> Result<Result<u64, String>> {
+fn fetch_part(url: &str, path: &Path, tmp: &Path, wanted: &Wanted, fetch: &mut Fetch) -> Result<Result<u64, String>> {
     remove_part(tmp)?;
     // The download can't be saved: no other source would do better. A partial file is
     // removed by the next run.
     let fetched = fetch(url, tmp).map_err(|e| {
         anyhow!(
-            "could not save {}: {e}\nDownload {MANUAL_URL} by hand and save it as {}",
+            "could not save {}: {e}\nDownload {} by hand and save it as {}",
             tmp.display(),
+            manual_url(wanted),
             path.display()
         )
     })?;
-    Ok(fetched.and_then(|()| complete_size(tmp)))
+    Ok(fetched.and_then(|()| complete_size(tmp, wanted)))
 }
 
-/// The size of the downloaded file, or why it can't be the complete works.
-fn complete_size(tmp: &Path) -> std::result::Result<u64, String> {
+/// The size of the downloaded file, or why it can't be the wanted text.
+fn complete_size(tmp: &Path, wanted: &Wanted) -> std::result::Result<u64, String> {
     let size = fs::metadata(tmp).map(|m| m.len()).unwrap_or(0);
-    if size < MIN_BYTES {
+    if size < wanted.min_bytes {
         return Err(format!("got only {size} bytes, probably an error page"));
     }
     Ok(size)
@@ -193,6 +208,7 @@ mod tests {
     use crate::test_support::temp_dir;
 
     const URLS: &[&str] = &["https://a.test/1", "https://a.test/2", "https://b.test/3"];
+    const WANTED: Wanted = Wanted { urls: URLS, min_bytes: MIN_BYTES };
 
     /// A fetcher that answers from a list of outcomes (`Some(bytes)` writes a file of that
     /// size, `None` fails like an HTTP error) and records the URLs it was asked for.
@@ -216,13 +232,13 @@ mod tests {
         let dir = tmp.path();
         let path = dir.join("pg100.txt");
         let mut asked = Vec::new();
-        download(&path, URLS, &mut fake(vec![None, Some(MIN_BYTES as usize)], &mut asked)).expect("saved");
+        download(&path, &WANTED, &mut fake(vec![None, Some(MIN_BYTES as usize)], &mut asked)).expect("saved");
         assert_eq!(asked, ["https://a.test/1", "https://b.test/3"], "a.test/2 is skipped");
         assert_eq!(fs::metadata(&path).unwrap().len(), MIN_BYTES);
         assert_eq!(fs::read_to_string(dir.join("pg100.source.txt")).unwrap(), "https://b.test/3\n");
         assert!(!dir.join("pg100.txt.part").exists());
         // Already there: nothing to do.
-        ensure(&path, false).expect("present");
+        ensure(&path, &COMPLETE_WORKS, false).expect("present");
     }
 
     #[test]
@@ -231,7 +247,7 @@ mod tests {
         let dir = tmp.path();
         let path = dir.join("pg100.txt");
         let mut asked = Vec::new();
-        let err = download(&path, URLS, &mut fake(vec![Some(10), Some(10)], &mut asked)).unwrap_err().to_string();
+        let err = download(&path, &WANTED, &mut fake(vec![Some(10), Some(10)], &mut asked)).unwrap_err().to_string();
         assert!(err.starts_with("all download sources failed:\n  https://a.test/1: got only 10 bytes"), "{err}");
         assert!(err.contains("https://b.test/3: got only 10 bytes"));
         assert!(!path.exists() && !dir.join("pg100.txt.part").exists());
@@ -247,7 +263,7 @@ mod tests {
             calls += 1;
             Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "access denied"))
         };
-        let err = download(&path, URLS, &mut broken).unwrap_err().to_string();
+        let err = download(&path, &WANTED, &mut broken).unwrap_err().to_string();
         assert!(err.starts_with("could not save ") && err.contains("access denied\nDownload "), "{err}");
         assert_eq!(calls, 1);
     }
@@ -270,7 +286,8 @@ mod tests {
         let path = dir.join("pg100.txt");
         fs::create_dir_all(dir.join("pg100.source.txt")).unwrap();
         let mut asked = Vec::new();
-        let err = download(&path, URLS, &mut fake(vec![Some(MIN_BYTES as usize)], &mut asked)).unwrap_err().to_string();
+        let err =
+            download(&path, &WANTED, &mut fake(vec![Some(MIN_BYTES as usize)], &mut asked)).unwrap_err().to_string();
         assert!(err.starts_with("writing ") && err.contains("pg100.source.txt"), "{err}");
     }
 

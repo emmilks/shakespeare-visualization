@@ -147,7 +147,7 @@ fn build(root: &Path, refresh: bool, input: Option<PathBuf>, dump: bool) -> Resu
         Some(p) => p,
         None => {
             let path = root.join("data").join("raw").join("pg100.txt");
-            download::ensure(&path, refresh)?;
+            download::ensure(&path, &download::COMPLETE_WORKS, refresh)?;
             path
         }
     };
