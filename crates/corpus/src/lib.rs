@@ -10,6 +10,7 @@
 
 pub mod binfmt;
 pub mod corpus;
+pub mod freq_hist;
 pub mod generic;
 mod ids;
 pub mod index;

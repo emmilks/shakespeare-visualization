@@ -1,5 +1,6 @@
 //! Consistency checks for the index, trie and statistics on both sample files.
 
+use corpus::freq_hist::{freq_bins, FreqBin};
 use corpus::stats::{self, Resolved};
 use corpus::tokenize::tokenize;
 use corpus::{Corpus, Index};
@@ -225,6 +226,28 @@ fn rare_words_are_the_least_frequent_without_function_words() {
     assert_eq!(words, expected.map(|(w, c)| (w.to_string(), c)));
     assert_eq!(stats::once_count(&ix, 0), 0);
     assert_eq!(stats::rare_words(&ix, 0, 2).len(), 2);
+}
+
+#[test]
+fn freq_bins_count_every_content_word_once() {
+    for ix in indexes() {
+        for m in 0..2 {
+            let bins = freq_bins(&ix, m);
+            let content = |w: usize| ix.counts[m][w] > 0 && !stats::STOPWORDS.contains(&ix.corpus.vocab[w].as_str());
+            let n = (0..ix.counts[m].len()).filter(|&w| content(w)).count() as u64;
+            assert_eq!(bins.iter().map(|b| b.words).sum::<u64>(), n);
+            assert_eq!(bins[0], FreqBin { lo: 1, hi: 1, words: stats::once_count(&ix, m) });
+            assert!(bins.windows(2).all(|p| p[1].lo == p[0].hi + 1 && p[1].hi == 2 * p[0].hi.max(1)), "{bins:?}");
+            let top = stats::top_words(&ix, m, 1)[0].count;
+            let last = bins.last().expect("a sample has words");
+            assert!(last.lo <= top && top <= last.hi && last.words > 0, "{last:?}, top {top}");
+        }
+    }
+    // cats 3, bees 3, ants 2; "and" and "then" are function words. A text without words has no bins.
+    let ix = Index::new(Corpus::build_any("Bees and ants. Ants and bees, then cats. Cats, cats, bees."));
+    let bins: Vec<(u64, u64, u64)> = freq_bins(&ix, 0).into_iter().map(|b| (b.lo, b.hi, b.words)).collect();
+    assert_eq!(bins, vec![(1, 1, 0), (2, 2, 1), (3, 4, 2)]);
+    assert!(freq_bins(&Index::new(Corpus::build_any("")), 0).is_empty());
 }
 
 #[test]
