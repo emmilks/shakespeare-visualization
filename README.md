@@ -1,8 +1,9 @@
 # Shakespeare Trie Explorer
 
 Search a word from the complete works of Shakespeare (Project Gutenberg eBook #100), see it highlighted in a trie
-alongside the words that share its prefix, and explore statistics about it on a dashboard. Text processing is in
-Rust, compiled to WASM so everything runs in the browser.
+alongside the words that share its prefix, and explore statistics about it on a dashboard. Or open a plain text file
+of your own, such as a Project Gutenberg book, and explore it the same way. Text processing is in Rust, compiled to
+WASM so everything runs in the browser: an opened file never leaves the device.
 
 ## Status
 
@@ -15,6 +16,8 @@ Rust, compiled to WASM so everything runs in the browser.
 | 5 | Trie view (horizontal / radial) | done |
 | 6 | Dashboard | done |
 | 7 | Tests, performance, polish | done |
+| 8 | Streamlined dashboard | done |
+| 9 | Any text: open a `.txt` file of your own, checked and shown safely | done |
 
 ## Prerequisites
 
@@ -35,7 +38,7 @@ If every download fails, save the text by hand as `data/raw/pg100.txt`.
 
 ### Pinned test texts
 
-The explorer is being generalized to any text a user uploads (see `claude/plan.md`). Its tests read five more
+Opening a text of one's own is tested on real books: the tests read five more
 Gutenberg files, each pinned by its SHA-256 in `crates/ingest/src/texts.rs`: Samuel Butler's prose translations of
 the Iliad (#2199) and the Odyssey (#1727), Frankenstein (#84), and Hamlet (#1524) and the Sonnets (#1041) on their own.
 
@@ -125,12 +128,33 @@ that use it most. Speakers, position in the play, use over time and the rank–f
 
 **Open a text…** explores a plain text file of your own instead (`.txt`, UTF-8, up to 15 MB): a Project Gutenberg
 book, for example. Sections are found from its headings (`CHAPTER IV.`, `BOOK I`, `Letter 2`…); a Shakespeare play or
-the Sonnets are read as Shakespeare. The file is checked before it is read (name, size, first bytes, encoding) and
-again in Rust, which also removes invisible and direction-changing characters; anything else, such as a .docx, PDF or
-program renamed `.txt`, is refused with the reason. For such a text the dashboard shows the word's rate in each
-section ("By section", in the order of the text) and "Position in the text" instead of the works, speakers and years.
-The text stays in the page: it is not uploaded anywhere, not
-kept in the URL, and gone on reload. **Back to Shakespeare** returns to the complete works.
+the Sonnets are read as Shakespeare. For a book the dashboard shows the word's rate in each section ("By section", in
+the order of the text) and "Position in the text" instead of the works, speakers and years. Anything that isn't plain
+text, such as a .docx, PDF or program renamed `.txt`, is refused with the reason (see below). The text stays in the
+page: it is not uploaded anywhere, not kept in the URL, and gone on reload. **Back to Shakespeare** returns to the
+complete works.
+
+### How an opened file is kept safe
+
+A file from anywhere is treated as hostile. Each layer stands on its own, so one mistake doesn't open the page:
+
+1. **The page** (`web/src/upload.ts`) refuses a file before reading it when its name isn't `.txt`, it is empty or it
+   is over 15 MB; then it reads the first bytes and refuses other formats renamed `.txt` (ZIP, so also .docx and
+   .epub, PDF, RTF, old Office files, images, programs, archives, UTF-16) and binary data, and requires valid UTF-8.
+2. **The worker** (`web/src/worker.ts`) checks every request with Zod: a text is one byte array of at most 15 MB.
+3. **Rust** (`crates/corpus/src/input.rs`) checks again and bounds the work before indexing anything: at most 15 MB,
+   UTF-8, no control characters but tab and form feed, lines of at most 100,000 characters, at most 8 combining marks
+   in a row, at most 4 million words, 200,000 distinct words and 1 million characters of vocabulary. It removes
+   invisible and direction-changing characters (BOM, zero-width, soft hyphen, bidi controls). Words over 100
+   characters are skipped with a warning. A refusal says why, and the page stays on the text it had. These checks are
+   tested with hostile and randomly generated inputs (`input_hostile.rs`, `input_fuzz.rs`), and crafted 14 MB texts
+   build in under 4 seconds (timed natively).
+4. **Shown only as text.** Everything from a file (title, section names, lines, warnings) is set with `textContent`
+   or escaped; `web/test/no-html.test.ts` puts markup in every such field and checks no element comes of it.
+5. **A strict Content-Security-Policy** in `index.html`: scripts only from the site itself (no inline script, no
+   `eval`), nothing loaded from or sent to another site, no `<base>`, no form submission. Even markup that got through
+   could not run a script. `web/e2e/csp.spec.ts` checks the app runs under it and an injected script is blocked.
+6. **Nothing is kept.** The text lives in the worker's memory for that tab only; replacing it frees the old one.
 
 In the browser console, `window.api` is the client from `web/src/api.ts`:
 
@@ -150,7 +174,7 @@ cargo test                          # Rust: corpus, real-corpus snapshots, pinne
 wasm-pack test --node crates/wasm   # Explorer compiled to WebAssembly
 cd web
 npm test                            # Vitest unit tests
-npm run test:e2e                    # Playwright smoke test (uses the installed Microsoft Edge)
+npm run test:e2e                    # Playwright: the page, opening and refusing files, the CSP (Microsoft Edge)
 npm run lint                        # ESLint, html-validate, Biome (CSS), markdownlint and actionlint
 npm run crap                        # CRAP score below 6 for every Rust and TypeScript function
 npm run check                       # everything: all linters incl. clippy, all tests, CRAP, the WASM and the production build
@@ -196,17 +220,25 @@ the trie view or the edition, accept new snapshots with `UPDATE_EXPECT=1 cargo t
   followed by a clause-starting word (`they`, `and`, `the`, …) or by a capital is treated as a dash.
 - Songs inside plays count as spoken text. Speaker names are kept as the edition writes them (the 1994 edition
   abbreviates some, e.g. `Ham.` in Hamlet).
+- An opened text that isn't Shakespeare is one work, split into sections at headings set off by blank lines
+  (`BOOK I.`, `Chapter 12`, `Letter 4`: a word such as book, chapter, letter, part, canto and a number), or into up
+  to 10 equal parts when it has none. Not counted: the Gutenberg header and licence, everything before the first
+  section (title page, contents, prefaces), notes or an index after the last, headings and `[Illustration]` lines.
+  A Shakespeare play or the Sonnets on their own are recognized and read as Shakespeare.
 
 ## Layout
 
 ```text
-crates/corpus   segmentation, tokenizer, corpus.bin format, index, trie, stats, JSON; no IO (serde, postcard)
-crates/ingest   CLI: download, run the pipeline, debug dump, write web/public/corpus.bin; stats / complete
+crates/corpus   segmentation (profile.rs picks Shakespeare's or generic.rs), input.rs (checks for opened files),
+                tokenizer, corpus.bin format, index, sections, trie, stats, JSON; no IO (serde, postcard)
+crates/ingest   CLI: download, run the pipeline, debug dump, write web/public/corpus.bin; stats / complete;
+                --text: the pinned test texts (texts.rs)
 crates/wasm     wasm-bindgen wrapper (Explorer); built into web/src/wasm by wasm-pack
                 examples/hyphens.rs: hyphenated-word report for checking the dash rule
-web/            Vite + TypeScript + D3 / Observable Plot front end: main.ts, trie-chart.ts, dashboard.ts, more-stats.ts, state.ts, format.ts,
-                worker.ts, api.ts, types.ts; test/ (Vitest), e2e/ (Playwright)
-data/raw        downloaded text (git-ignored)
+web/            Vite + TypeScript + D3 / Observable Plot front end: main.ts, trie-chart.ts, dashboard.ts,
+                more-stats.ts, summary-line.ts, widgets.ts, upload.ts, state.ts, format.ts, worker.ts, api.ts,
+                types.ts; test/ (Vitest), e2e/ (Playwright)
+data/raw        downloaded texts (git-ignored)
 data/debug      segmentation dump (git-ignored)
 web/public/corpus.bin   generated corpus for the browser (git-ignored)
 web/src/wasm            generated WASM package (git-ignored)
