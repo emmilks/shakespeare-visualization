@@ -57,7 +57,9 @@ describe("Dashboard", () => {
     dash.show(null, false);
     const rows = () => [...el.querySelectorAll("#p-top .bar-list li")];
     expect(el.querySelector("#p-top h2")!.textContent).toBe("Most frequent words");
-    expect(el.querySelector("#p-top .sub")!.textContent).toBe("Occurrences per 10,000 words (spoken text)");
+    expect(el.querySelector("#p-top .sub")!.textContent).toBe(
+      "Occurrences per 10,000 words (spoken text), leaving out words like “the” and “and”",
+    );
     expect(rows().map((r) => r.querySelector(".bl-label")!.textContent)).toEqual([
       "the 27,000 times",
       "and 26,000 times",
@@ -72,7 +74,7 @@ describe("Dashboard", () => {
     // With stage text: that mode's words. After a miss too. Without a summary: just the notice.
     dash.show(notFound(), true);
     expect(rows()).toHaveLength(1);
-    expect(el.querySelector("#p-top .sub")!.textContent).toBe("Occurrences per 10,000 words (all text)");
+    expect(el.querySelector("#p-top .sub")!.textContent).toMatch(/^Occurrences per 10,000 words \(all text\), /);
     dash.setSummary({ ...summary(), top_words: [[], []] });
     dash.show(null, false);
     expect(el.querySelector("#p-top")).toBeNull();

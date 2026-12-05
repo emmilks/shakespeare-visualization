@@ -171,7 +171,7 @@ fn not_found_suggests_and_explains() {
 }
 
 #[test]
-fn top_words_are_the_most_frequent_in_each_mode() {
+fn top_words_are_the_most_frequent_without_function_words() {
     for ix in indexes() {
         for m in 0..2 {
             let top = stats::top_words(&ix, m, stats::TOP_WORDS);
@@ -182,14 +182,17 @@ fn top_words_are_the_most_frequent_in_each_mode() {
                 assert!((t.per_10k - t.count as f64 * 10_000.0 / ix.totals[m] as f64).abs() < 1e-9);
             }
             assert!(top.windows(2).all(|p| p[0].count >= p[1].count));
-            let others = (0..ix.counts[m].len()).filter(|w| !ids.contains(w)).map(|w| ix.counts[m][w]);
+            assert!(top.iter().all(|t| !stats::STOPWORDS.contains(&t.word.as_str())), "{top:?}");
+            let content = |w: &usize| !stats::STOPWORDS.contains(&ix.corpus.vocab[*w].as_str());
+            let others = (0..ix.counts[m].len()).filter(|w| !ids.contains(w) && content(w)).map(|w| ix.counts[m][w]);
             assert!(others.max().unwrap_or(0) <= top[4].count);
         }
     }
-    // Ties keep the order the words first appear in; asking for more than there are gives them all.
+    // Ties keep the order the words first appear in; asking for more than there are gives them all, but "and" and
+    // "then" are function words.
     let ix = Index::new(Corpus::build_any("Bees and ants. Ants and bees, then cats."));
     let words: Vec<(String, u64)> = stats::top_words(&ix, 0, 10).into_iter().map(|t| (t.word, t.count)).collect();
-    let expected = [("bees", 2), ("and", 2), ("ants", 2), ("then", 1), ("cats", 1)];
+    let expected = [("bees", 2), ("ants", 2), ("cats", 1)];
     assert_eq!(words, expected.map(|(w, c)| (w.to_string(), c)));
 }
 

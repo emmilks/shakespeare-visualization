@@ -121,8 +121,8 @@ search word. Type a word or prefix (`/` focuses the search box); click a node to
 to show hidden branches; drag and scroll to pan and zoom. "Stage text" also counts speaker names and stage directions,
 and the layout toggle switches between a horizontal and a radial tree. One line above the trie sums
 the search up (occurrences, rank, works); before a search it gives the corpus's size and its author when known (from
-a Gutenberg header's `Author:` line), and the dashboard lists the 5 most frequent words with their occurrences and
-rate per 10,000 words. Beside it (below on narrow screens) the dashboard shows the words it is
+a Gutenberg header's `Author:` line), and the dashboard lists the 5 most frequent words (leaving out function words such as
+"the" and "and", like "Often near") with their occurrences and rate per 10,000 words. Beside it (below on narrow screens) the dashboard shows the words it is
 often near, five lines from different works (with "Show all lines" for the full, paged concordance) and the works
 that use it most. Speakers, position in the play, use over time and the rank–frequency curve are under
 "More statistics". Click any word to search it. The URL keeps the state:

@@ -107,12 +107,12 @@ export class Dashboard {
     else this.el.innerHTML = emptyNotice(this.isBook()) + this.topWords();
   }
 
-  /** The corpus's most frequent words, with their count and rate; a click searches one. */
+  /** The corpus's most frequent words without function words, with their count and rate; a click searches one. */
   private topWords(): string {
     const m = Number(this.stage);
     const words = this.summary?.top_words[m] ?? [];
     if (!words.length) return "";
-    const sub = `Occurrences per 10,000 words (${["spoken text", "all text"][m]})`;
+    const sub = `Occurrences per 10,000 words (${["spoken text", "all text"][m]}), leaving out words like “the” and “and”`;
     return panel("top", "Most frequent words", sub, barList(words.map(topWordBar), ""));
   }
 

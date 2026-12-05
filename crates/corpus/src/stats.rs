@@ -703,10 +703,12 @@ pub struct TopWord {
 /// Words shown in the overview's most-frequent list.
 pub const TOP_WORDS: usize = 5;
 
-/// The `n` most frequent words counted in mode `m`, most frequent first (ties: first seen first).
+/// The `n` most frequent words counted in mode `m`, without [`STOPWORDS`] (the same function words "Often near"
+/// leaves out), most frequent first (ties: first seen first).
 pub fn top_words(ix: &Index, m: usize, n: usize) -> Vec<TopWord> {
     let counts = &ix.counts[m];
-    let mut order: Vec<usize> = (0..counts.len()).filter(|&w| counts[w] > 0).collect();
+    let content = |w: usize| counts[w] > 0 && !STOPWORDS.contains(&ix.corpus.vocab[w].as_str());
+    let mut order: Vec<usize> = (0..counts.len()).filter(|&w| content(w)).collect();
     order.sort_by(|&a, &b| counts[b].cmp(&counts[a]).then(a.cmp(&b)));
     let row = |w: usize| TopWord {
         word: ix.corpus.vocab[w].clone(),
@@ -726,7 +728,7 @@ struct Summary<'a> {
     tokens: [u64; 2],
     vocab_size: [u32; 2],
     works: Vec<WorkInfo<'a>>,
-    /// The [`TOP_WORDS`] most frequent words per mode.
+    /// The [`TOP_WORDS`] most frequent words per mode, without function words.
     top_words: [Vec<TopWord>; 2],
     zipf: [Vec<(u32, u64)>; 2],
 }

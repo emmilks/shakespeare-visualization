@@ -46,7 +46,7 @@ export const SummarySchema = z.object({
   tokens: perMode(z.number()),
   vocab_size: perMode(z.number()),
   works: z.array(WorkInfoSchema),
-  /** The 5 most frequent words, per mode. */
+  /** The 5 most frequent words, per mode, without function words ("the", "and"…). */
   top_words: perMode(z.array(TopWordSchema)),
   /** [rank, count] samples of the rank–frequency curve, per mode. */
   zipf: perMode(z.array(z.tuple([z.number(), z.number()]))),
