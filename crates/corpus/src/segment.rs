@@ -1073,6 +1073,11 @@ impl PlayState {
         }
     }
 
+    /// No one has spoken in this scene yet, and no prologue or epilogue speaks it.
+    fn nobody_speaks(&self) -> bool {
+        self.speaker.is_none() && self.role.is_none()
+    }
+
     /// An open bracket ends when speech clearly resumes.
     fn close_bracket_on_speech(&mut self, layout: &Layout, line: &PlayLine) {
         let Some(bracket_indent) = self.in_bracket else { return };
@@ -1192,15 +1197,22 @@ fn starts_direction(layout: &Layout, st: &PlayState, line: &PlayLine, set_apart:
     let strong = STRONG_DIRECTIONS.contains(&fw) && (line.para_start || set_apart);
     // 1994 edition: set apart from speech and worded like a direction.
     let worded = layout.hanging && set_apart && looks_like_direction(without_trailing_direction(line.t));
-    always || strong || weak_direction_start(layout, line, set_apart) || worded || opens_scene(layout, st, line)
+    always || strong || weak_direction_start(layout, line, set_apart) || worded || modern_direction(layout, st, line)
 }
 
 /// Modern edition: a paragraph before anyone speaks that has "Enter", "Alarum"… in it is
 /// the scene's opening direction, even when it starts at the margin ("Sound trumpets. Enter
-/// the King…").
-fn opens_scene(layout: &Layout, st: &PlayState, line: &PlayLine) -> bool {
-    let nobody_yet = st.speaker.is_none() && st.role.is_none();
-    !layout.hanging && line.para_start && nobody_yet && contains_strong_direction(line.t)
+/// the King…"). Later on, a paragraph set in by one space (where this edition puts its
+/// directions) is one when it is worded like a direction (" Dumb-show. Enter Pericles…").
+fn modern_direction(layout: &Layout, st: &PlayState, line: &PlayLine) -> bool {
+    !layout.hanging && line.para_start && worded_as_direction(line.t, st.nobody_speaks(), line.ind == 1)
+}
+
+/// Whether a paragraph's first line `t` reads as a direction: one with "Enter", "Alarum"… in it
+/// before anyone speaks, and also one with other direction words when it is set in by one space.
+fn worded_as_direction(t: &str, nobody_speaks: bool, set_in: bool) -> bool {
+    let strong = contains_strong_direction(t);
+    (nobody_speaks && strong) || (set_in && (strong || looks_like_direction(t)))
 }
 
 /// "Music", "Dies", "Sings"… start a direction only when the line is indented past the speech.

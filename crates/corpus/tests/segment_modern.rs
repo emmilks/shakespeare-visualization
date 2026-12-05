@@ -1,7 +1,8 @@
 //! Modern-edition layouts that the small fixture doesn't have: a play headed by a longer
 //! title than the book's contents lists, a stray `[` before spoken text, a bracketed
-//! direction that runs more than four lines, numbered speakers (`1 KEEPER.`) and a scene's
-//! opening direction that starts at the margin.
+//! direction that runs more than four lines, numbered speakers (`1 KEEPER.`), a scene's
+//! opening direction that starts at the margin, and a direction set in by one space that
+//! doesn't start with a direction word.
 
 use corpus::{segment, Kind, Segmented};
 
@@ -136,4 +137,59 @@ fn numbered_speakers_and_an_opening_direction_at_the_margin() {
     let speech = seg.chunks.iter().filter(|c| c.work == 1 && c.kind == Kind::Text);
     assert!(speech.clone().all(|c| c.speaker.is_some()));
     assert_eq!(speech.count(), 3);
+}
+
+/// A Gower-style chorus around a dumb show: the show is set in by one space and starts
+/// with "Dumb-show.", not with a direction word.
+const DUMB_SHOW: &str = "\
+*** START OF THE PROJECT GUTENBERG EBOOK THE COMPLETE WORKS OF WILLIAM SHAKESPEARE ***
+
+
+                    Contents
+
+    PERICLES, PRINCE OF TYRE
+
+
+
+
+PERICLES, PRINCE OF TYRE
+
+
+
+Contents
+
+ACT IV
+
+
+Dramatis Personæ
+
+GOWER, as Chorus.
+
+
+
+ACT IV
+
+SCENE IV.
+
+ Enter Gower.
+
+GOWER.
+Like motes and shadows see them move awhile;
+Your ears unto your eyes I’ll reconcile.
+
+ Dumb-show. Enter Pericles at one door with all his train; Cleon and
+ Dionyza at the other. Then exeunt Cleon and Dionyza.
+
+See how belief may suffer by foul show.
+";
+
+#[test]
+fn direction_set_in_by_one_space_and_worded_like_one() {
+    let seg = segment(DUMB_SHOW);
+    assert!(seg.warnings.is_empty(), "unexpected warnings: {:?}", seg.warnings);
+    let directions = texts(&seg, 0, Kind::Direction);
+    assert!(directions.contains(&"Dionyza at the other. Then exeunt Cleon and Dionyza."), "{directions:?}");
+    let speech = texts(&seg, 0, Kind::Text);
+    assert_eq!(speech.last(), Some(&"See how belief may suffer by foul show."));
+    assert!(!speech.iter().any(|t| t.contains("exeunt")), "{speech:?}");
 }
