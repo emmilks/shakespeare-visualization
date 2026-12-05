@@ -240,7 +240,7 @@ fn segment_work(
     let after_title = ws.title_line + 1;
     match work.kind {
         WorkKind::Play => work.body_line = to_u32(segment_play_work(&mut ctx, &ws.title, after_title, end)),
-        WorkKind::Sonnets | WorkKind::Poem => segment_poem(&mut ctx, after_title, end),
+        WorkKind::Sonnets | WorkKind::Poem | WorkKind::Book => segment_poem(&mut ctx, after_title, end),
     }
     work
 }
@@ -300,7 +300,7 @@ fn strip_boilerplate<'a>(raw: &'a str, edition: Edition, warnings: &mut Vec<Stri
 
 /// The text between Gutenberg's START and END markers (all of it when they are missing), and the line number of
 /// its first line in `raw`.
-fn gutenberg_body(raw: &str) -> (&str, u32) {
+pub(crate) fn gutenberg_body(raw: &str) -> (&str, u32) {
     let start = match raw.find("*** START OF") {
         Some(i) => raw[i..].find('\n').map_or(raw.len(), |nl| i + nl + 1),
         None => 0,

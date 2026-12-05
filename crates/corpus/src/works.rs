@@ -32,6 +32,8 @@ pub enum WorkKind {
     Play,
     Sonnets,
     Poem,
+    /// A whole text in the generic profile (a book), split into sections.
+    Book,
 }
 
 impl WorkKind {
@@ -40,6 +42,7 @@ impl WorkKind {
             WorkKind::Play => "play",
             WorkKind::Sonnets => "sonnets",
             WorkKind::Poem => "poem",
+            WorkKind::Book => "book",
         }
     }
 }
