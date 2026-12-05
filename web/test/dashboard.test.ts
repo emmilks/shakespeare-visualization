@@ -223,6 +223,9 @@ describe("Dashboard", () => {
     expect(el.querySelector("#p-works b")).toBeNull();
     expect(rows[4].getAttribute("title")).toBe("<b>CANTO V.</b>: 2 occurrences in 400 words, 50 per 10,000 words");
     expect(el.querySelector(".genre-legend")).toBeNull();
+    // No bar for a section without the word.
+    const widths = rows.map((r) => r.querySelector<HTMLElement>(".bl-bar")!.style.width);
+    expect(widths).toEqual(["20%", "0%", "0%", "80%", "100%"]);
     expect(el.querySelector("[data-all-works]")).toBeNull();
     // A line names the section it is in.
     await settle();

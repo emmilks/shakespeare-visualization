@@ -26,7 +26,8 @@ export function barList(items: BarItem[], empty: string): string {
       const label = d.word
         ? `<button type="button" class="bl-label" data-word="${esc(d.word)}">${name}</button>`
         : `<span class="bl-label">${name}</span>`;
-      const w = Math.max(0.5, (100 * d.value) / max).toFixed(1);
+      // A sliver keeps a tiny value visible; zero draws no bar.
+      const w = (d.value > 0 ? Math.max(0.5, (100 * d.value) / max) : 0).toFixed(1);
       const color = d.color ? `;background:${d.color}` : "";
       return `<li title="${esc(d.title)}">${label}<span class="bl-track"><span class="bl-bar" style="width:${w}%${color}"></span></span><span class="bl-val">${esc(d.display)}</span></li>`;
     })

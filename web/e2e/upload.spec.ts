@@ -44,12 +44,25 @@ test("opens Frankenstein, searches it, and goes back to Shakespeare", async ({ p
   await page.locator("#q").fill("elizabeth");
   await page.locator("#q").press("Enter");
   await expect(info).toContainText("elizabeth · 88 occurrences");
+  // The dashboard counts it by section, in the order of the book, and has no speakers or years.
+  const places = page.locator("#p-works");
+  await expect(places.locator("h2")).toHaveText("By section");
+  await expect(places.locator(".bl-label")).toHaveCount(28);
+  await expect(places.locator(".bl-label").first()).toContainText("Letter 1");
+  await expect(places.locator(".bl-label").last()).toContainText("Chapter 24");
+  await page.getByText("More statistics").click();
+  await expect(page.locator("#p-position h2")).toHaveText("Position in the text");
+  await expect(page.locator("#p-position svg").first()).toBeVisible();
+  await expect(page.locator("#p-speakers, #p-time")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Back to Shakespeare" }).click();
   await expect(page.locator("h1")).toHaveText("Shakespeare Trie Explorer");
   await expect(status).toBeHidden();
   // The search stays, now on Shakespeare's works.
   await expect(info).toHaveText("elizabeth · 6 occurrences · rank 7,093 (top 24%) · in 2 of 44 works");
+  await expect(page.locator("#p-works h2")).toHaveText("Where it’s used");
+  await expect(page.locator("#p-position h2")).toHaveText("Position in the play");
+  await expect(page.locator("#p-speakers h2")).toHaveText("Who says it");
   expect(errors).toEqual([]);
 });
 
