@@ -18,7 +18,7 @@ idea of generalizing to other texts.
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 161 Rust (incl. 27 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
+repo root. Current test counts: 170 Rust (incl. 31 for `ingest`), 6 WASM, 78 Vitest, 2 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -129,8 +129,9 @@ Things to know:
   24 chapters with no warnings (153,235 / 117,692 / 75,012 counted words; the Odyssey's prefaces and footnotes are
   not counted). Then, at the user's request: no limit on the number of sections (`u32`, format version 4), and
   Shakespeare is recognized in any form (`Profile::segment_any`, below). Step 3 done: `corpus::input` checks and
-  cleans an upload and refuses it with a typed, readable `InputError` (limits below). 161 Rust (incl. 27 for
-  `ingest`), 6 WASM, 78 Vitest, 2 Playwright tests.
+  cleans an upload and refuses it with a typed, readable `InputError` (limits below). Step 4 done: `ingest --text`
+  and the pinned test texts, with real-text tests, locally and in CI. 170 Rust (incl. 31 for `ingest`), 6 WASM, 78
+  Vitest, 2 Playwright tests.
 - Next: the remaining steps of "Generalizing to any text"; then see "Later" (deploy job when going public).
 
 ## Generalizing to any text
@@ -173,7 +174,12 @@ Steps, one commit each:
    header): each is built and queried in under 4 s natively, or refused.
 4. `ingest --text iliad|odyssey|frankenstein` with pinned hashes, in CI too; real-text tests (24 books each for Homer;
    Frankenstein's letters and chapters; no warnings; spot counts). Also pin Hamlet (#1524) and the Sonnets (#1041)
-   and test that `segment_any` reads every pinned Shakespeare file with the Shakespeare profile.
+   and test that `segment_any` reads every pinned Shakespeare file with the Shakespeare profile. Done:
+   `ingest --text NAME|all` (pins in `crates/ingest/src/texts.rs`; SHA-256 with the `sha2` crate, checked on download
+   and on every run) builds each text with `build_checked`, writes `data/debug/NAME/` and leaves `corpus.bin` alone;
+   `npm run build:data` runs it. `crates/corpus/tests/real_texts.rs`: section headings, counted words and spot counts
+   for Homer and Frankenstein; Hamlet alone matches the complete works' Hamlet piece for piece (but for its byline);
+   154 sonnets. CI caches the files keyed on the pins and checks them.
 5. WASM `Explorer::from_text` (through `Corpus::build_any`) with the limits; the worker checks its messages with Zod.
 6. The upload button: `.txt` only, `File.size` checked first, the first bytes sniffed, fatal `TextDecoder`; errors
    shown as text; "Back to Shakespeare". Vitest and Playwright tests with a good and a malicious file.

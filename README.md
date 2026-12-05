@@ -33,6 +33,21 @@ cargo run -p ingest        # downloads data/raw/pg100.txt once, then writes data
 Options: `--refresh` re-downloads the text, `--input PATH` uses a different file, `--no-dump` skips the debug files.
 If every download fails, save the text by hand as `data/raw/pg100.txt`.
 
+### Pinned test texts
+
+The explorer is being generalized to any text a user uploads (see `claude/plan.md`). Its tests read five more
+Gutenberg files, each pinned by its SHA-256 in `crates/ingest/src/texts.rs`: Samuel Butler's prose translations of
+the Iliad (#2199) and the Odyssey (#1727), Frankenstein (#84), and Hamlet (#1524) and the Sonnets (#1041) on their own.
+
+```powershell
+cargo run --release -p ingest -- --text all     # or --text iliad, odyssey, frankenstein, hamlet, sonnets
+```
+
+This downloads each missing file to `data/raw/pgN.txt`, checks its hash (a mismatch is an error: delete the file or
+use `--refresh`; if Gutenberg revised the text, update the pin and the tests), builds it the way an upload is built
+(size and content checks, then the profile that fits it) and writes its summary and `data/debug/NAME/`. It never
+touches `corpus.bin`. `npm run build:data` runs it too.
+
 ### Source text and editions
 
 `ingest` tries gutenberg.org first and falls back to the MIT OpenCourseWare copy. The URL used is saved in
@@ -120,7 +135,7 @@ await api.trieView("love")     // the focused trie subtree for the visualization
 ## Tests
 
 ```powershell
-cargo test                          # Rust: corpus, real-corpus trie snapshots, Explorer
+cargo test                          # Rust: corpus, real-corpus snapshots, pinned texts, uploads, Explorer
 wasm-pack test --node crates/wasm   # Explorer compiled to WebAssembly
 cd web
 npm test                            # Vitest unit tests
@@ -150,7 +165,8 @@ cargo install cargo-llvm-cov crap4rs --locked
 Every code change runs `npm run check` (from `web/`) and is committed only when it passes; see "Change process" in
 `claude/plan.md`. GitHub Actions (`.github/workflows/ci.yml`) runs the same linters and tests on pull requests to
 `main` and on pushes to `main`, with the tests on Ubuntu and Windows (the CRAP analysis on Ubuntu); it downloads the
-pinned copy of the modern edition and checks its hash, because the tests depend on its exact text. `audit.yml`
+pinned copy of the modern edition and the pinned test texts and checks their hashes, because the tests depend on
+their exact text. `audit.yml`
 reports npm and Cargo security advisories without blocking, and Dependabot proposes dependency updates weekly. The Rust
 version is pinned in `rust-toolchain.toml`. Linting the workflows locally needs actionlint (`winget install
 rhysd.actionlint`).
