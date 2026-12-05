@@ -365,7 +365,22 @@ fn locate_by_contents(lines: &[String], warnings: &mut Vec<String>) -> Option<Ve
 /// The first line from `from` on that is `title`, set off by a blank line before it.
 fn title_line(lines: &[String], from: usize, title: &str) -> Option<usize> {
     let want = norm_title(title);
-    (from..lines.len()).find(|&i| preceded_by_blanks(lines, i, 1) && norm_title(&lines[i]) == want)
+    (from..lines.len()).find(|&i| preceded_by_blanks(lines, i, 1) && is_title(lines, i, &want))
+}
+
+/// Whether line `i` is the title `want`, or a longer form of it that the play's own
+/// "Contents" follows (the modern edition lists "KING RICHARD THE SECOND" in the book's
+/// contents and heads the play "THE LIFE AND DEATH OF KING RICHARD THE SECOND").
+fn is_title(lines: &[String], i: usize, want: &str) -> bool {
+    let t = norm_title(&lines[i]);
+    let longer = t.strip_suffix(want).is_some_and(|head| head.ends_with(' '));
+    t == want || (longer && contents_follows(lines, i))
+}
+
+/// Whether the next non-blank line after line `i` is a "Contents" heading.
+fn contents_follows(lines: &[String], i: usize) -> bool {
+    let next = lines.iter().skip(i + 1).map(|l| l.trim()).find(|t| !t.is_empty());
+    next.is_some_and(|t| t.eq_ignore_ascii_case("contents"))
 }
 
 /// Last resort: capitalized lines, preceded by blank lines, that match the metadata table (first match per work).
@@ -600,10 +615,11 @@ fn is_reserved_name(first_word: &str, name: &str) -> bool {
         || name.eq_ignore_ascii_case("THE END")
 }
 
-/// The name starts with a capitalized word of 2+ letters (`PRINCE OF Morocco`),
-/// so it is treated like an all-caps name and normalized to uppercase.
+/// The name starts with a capitalized word of 2+ letters (`PRINCE OF Morocco`, after a
+/// number in `1 KEEPER`), so it is treated like an all-caps name and normalized to uppercase.
 fn caps_led(name: &str) -> bool {
-    name.split_whitespace().next().is_some_and(|w| {
+    let mut words = name.split_whitespace().skip_while(|w| w.chars().all(|c| c.is_ascii_digit()));
+    words.next().is_some_and(|w| {
         let letters: Vec<char> = w.chars().filter(|c| c.is_alphabetic()).collect();
         letters.len() >= 2 && letters.iter().all(|c| c.is_uppercase())
     })
@@ -996,10 +1012,11 @@ struct PlayState {
     after_heading: bool,
     /// Inside a stage direction that spans lines, and its first line's indent.
     in_direction: Option<usize>,
-    /// Inside a `[ ... ]` that has not closed yet: indent of its first line and
-    /// how many lines it has run.
+    /// Inside a `[ ... ]` that has not closed yet: indent of its first line,
+    /// how many lines it has run, and after how many it is given up as unclosed.
     in_bracket: Option<usize>,
-    bracket_lines: u8,
+    bracket_lines: usize,
+    bracket_cap: usize,
     /// After a PROLOGUE / EPILOGUE heading: who speaks if no speaker is named.
     role: Option<&'static str>,
 }
@@ -1029,6 +1046,7 @@ impl PlayState {
             in_direction: None,
             in_bracket: None,
             bracket_lines: 0,
+            bracket_cap: UNCLOSED_BRACKET_LINES,
             role: None,
         }
     }
@@ -1157,7 +1175,7 @@ fn set_apart_line(ctx: &mut Ctx, layout: &Layout, st: &mut PlayState, line: &Pla
         ctx.push(st.act, st.scene, None, Kind::Heading, line.i, line.t);
         return true;
     }
-    if starts_direction(layout, line, set_apart) {
+    if starts_direction(layout, st, line, set_apart) {
         st.in_direction = Some(line.ind);
         push_with_brackets(ctx, st, line.i, line.ind, line.t, Kind::Direction);
         return true;
@@ -1166,7 +1184,7 @@ fn set_apart_line(ctx: &mut Ctx, layout: &Layout, st: &mut PlayState, line: &Pla
     false
 }
 
-fn starts_direction(layout: &Layout, line: &PlayLine, set_apart: bool) -> bool {
+fn starts_direction(layout: &Layout, st: &PlayState, line: &PlayLine, set_apart: bool) -> bool {
     let fw = line.fw.as_str();
     // Exit / Exeunt / Re-enter never start a spoken line (checked against the
     // 1994 text), while "Enter" can ("Enter the house").
@@ -1174,7 +1192,15 @@ fn starts_direction(layout: &Layout, line: &PlayLine, set_apart: bool) -> bool {
     let strong = STRONG_DIRECTIONS.contains(&fw) && (line.para_start || set_apart);
     // 1994 edition: set apart from speech and worded like a direction.
     let worded = layout.hanging && set_apart && looks_like_direction(without_trailing_direction(line.t));
-    always || strong || weak_direction_start(layout, line, set_apart) || worded
+    always || strong || weak_direction_start(layout, line, set_apart) || worded || opens_scene(layout, st, line)
+}
+
+/// Modern edition: a paragraph before anyone speaks that has "Enter", "Alarum"… in it is
+/// the scene's opening direction, even when it starts at the margin ("Sound trumpets. Enter
+/// the King…").
+fn opens_scene(layout: &Layout, st: &PlayState, line: &PlayLine) -> bool {
+    let nobody_yet = st.speaker.is_none() && st.role.is_none();
+    !layout.hanging && line.para_start && nobody_yet && contains_strong_direction(line.t)
 }
 
 /// "Music", "Dies", "Sings"… start a direction only when the line is indented past the speech.
@@ -1255,11 +1281,11 @@ fn inside_bracket<'t>(ctx: &mut Ctx, st: &mut PlayState, line: usize, text: &'t 
     Some(rest)
 }
 
-/// A line of an open bracket's direction; after 4 lines the bracket is taken as unclosed.
+/// A line of an open bracket's direction; after `bracket_cap` lines the bracket is taken as unclosed.
 fn unclosed_bracket(ctx: &mut Ctx, st: &mut PlayState, line: usize, text: &str) {
     ctx.push(st.act, st.scene, st.speaker, Kind::Direction, line, text);
     st.bracket_lines += 1;
-    if st.bracket_lines >= 4 {
+    if st.bracket_lines >= st.bracket_cap {
         st.in_bracket = None;
         ctx.warnings.push(format!("Unclosed '[' near line {}; stopped treating text as a direction.", line + 1));
     }
@@ -1284,9 +1310,36 @@ fn outside_bracket<'t>(
         return None;
     };
     ctx.push(st.act, st.scene, st.speaker, outside, line, &text[..j]);
-    st.in_bracket = Some(indent);
-    st.bracket_lines = 0;
-    Some(&text[j + 1..])
+    let rest = &text[j + 1..];
+    let span = bracket_span(ctx.lines, line, rest);
+    // A `[` set inline after other text that never closes and is followed by speech is a stray
+    // one (the modern edition's "[_Reads_.] [_So sweet a kiss…"): its text goes on as it was.
+    // A right-aligned one ("sorry sight.           [Looks on his hands.") is still a direction.
+    if span.is_some() || !inline_after_text(&text[..j]) || looks_like_direction(rest) {
+        st.in_bracket = Some(indent);
+        st.bracket_lines = 0;
+        st.bracket_cap = span.map_or(UNCLOSED_BRACKET_LINES, |n| n.max(UNCLOSED_BRACKET_LINES));
+    }
+    Some(rest)
+}
+
+/// Whether `before`, the text before a `[` on its line, ends in a single space: the `[`
+/// follows other text (or a closed bracket) inline, not at the start or after a wide gap.
+fn inline_after_text(before: &str) -> bool {
+    before.ends_with(' ') && !before.ends_with("  ")
+}
+
+/// Lines after which a `[` that doesn't close within its paragraph stops being a direction.
+const UNCLOSED_BRACKET_LINES: usize = 4;
+
+/// How many lines the bracket opened on line `line` spans (`rest` is its text there), if its
+/// `]` comes before the paragraph ends (a blank line).
+fn bracket_span(lines: &[String], line: usize, rest: &str) -> Option<usize> {
+    if rest.contains(']') {
+        return Some(1);
+    }
+    let mut paragraph = lines.get(line + 1..)?.iter().take_while(|l| !l.trim().is_empty());
+    paragraph.position(|l| l.contains(']')).map(|i| i + 2)
 }
 
 fn segment_poem(ctx: &mut Ctx, from: usize, end: usize) {
@@ -1346,6 +1399,8 @@ mod tests {
         assert_eq!(sp(&l, "LADY MACBETH."), Some(("LADY MACBETH".into(), "".into())));
         assert_eq!(sp(&l, "FIRST LORD."), Some(("FIRST LORD".into(), "".into())));
         assert_eq!(sp(&l, "MRS. PAGE."), Some(("MRS. PAGE".into(), "".into())));
+        assert_eq!(sp(&l, "1 KEEPER."), Some(("1 KEEPER".into(), "".into())));
+        assert_eq!(sp(&l, "2 WATCHMAN. Ay."), Some(("2 WATCHMAN".into(), "Ay.".into())));
         assert_eq!(sp(&l, "HAMLET. To be, or not to be"), Some(("HAMLET".into(), "To be, or not to be".into())));
         assert_eq!(sp(&l, "O, O, O, O."), None);
         assert_eq!(sp(&l, "COBWEB. READY."), None, "without indentation, a shouted rest is not speech");
