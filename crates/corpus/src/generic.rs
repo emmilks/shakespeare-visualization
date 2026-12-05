@@ -3,14 +3,14 @@
 //!
 //! - Between Gutenberg's `*** START OF` / `*** END OF` markers when they are there.
 //! - A section starts at a line set off by blank lines that names one: `BOOK I.`,
-//!   `Chapter 12`, `Letter 4`, `CANTO III.—The Wood` (a word from [`SECTION_WORDS`] and a
+//!   `Chapter 12`, `Letter 4`, `CANTO III.—The Wood` (a word from `SECTION_WORDS` and a
 //!   number). Bare numerals (`IV.`) count only when no such headings exist. A contents
 //!   list is skipped: its lines are not set off, and when its entries are, the first
 //!   heading appearing again marks where the text really starts.
 //! - Before the first section is front matter (title page, contents, prefaces); from a
 //!   set-off `FOOTNOTES`, `NOTES`, `INDEX`… after the last section on is back matter.
 //!   Neither is counted, nor are headings and `[Illustration]` lines.
-//! - Without headings, the text is split into up to [`MAX_PARTS`] equal parts at
+//! - Without headings, the text is split into up to `MAX_PARTS` equal parts at
 //!   paragraph breaks.
 //!
 //! Sections are numbered in reading order in `Chunk::scene` (Frankenstein's letters
