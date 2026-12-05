@@ -20,6 +20,8 @@ export const WorkInfoSchema = z.object({
   year: z.nullable(z.number()),
   /** "book": an uploaded text (the generic profile), one work in sections. */
   kind: z.enum(["play", "sonnets", "poem", "book"]),
+  /** Who wrote it, when known (a book's Gutenberg `Author:` line). From the file: show it only as text. */
+  author: z.nullable(z.string()),
   tokens: perMode(z.number()),
 });
 export type WorkInfo = z.infer<typeof WorkInfoSchema>;
@@ -27,6 +29,14 @@ export type WorkInfo = z.infer<typeof WorkInfoSchema>;
 /** How the corpus was read: Shakespeare's plays and poems, or any text in sections. */
 export const ProfileSchema = z.enum(["shakespeare", "generic"]);
 export type Profile = z.infer<typeof ProfileSchema>;
+
+/** One of the corpus's most frequent words. */
+export const TopWordSchema = z.object({
+  word: z.string(),
+  count: z.number(),
+  per_10k: z.number(),
+});
+export type TopWord = z.infer<typeof TopWordSchema>;
 
 export const SummarySchema = z.object({
   profile: ProfileSchema,
@@ -36,6 +46,8 @@ export const SummarySchema = z.object({
   tokens: perMode(z.number()),
   vocab_size: perMode(z.number()),
   works: z.array(WorkInfoSchema),
+  /** The 5 most frequent words, per mode. */
+  top_words: perMode(z.array(TopWordSchema)),
   /** [rank, count] samples of the rank–frequency curve, per mode. */
   zipf: perMode(z.array(z.tuple([z.number(), z.number()]))),
 });

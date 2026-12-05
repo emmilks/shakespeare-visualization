@@ -52,18 +52,32 @@ export function notFoundLine(s: NotFound, stage: boolean, targetPrefix: string):
   return `<b>“${esc(s.query)}”</b> is not in the corpus (${mode})${stageOnly}.${suggest}${prefix}`;
 }
 
-/** The status line for an opened file: its title, size and anything segmentation noticed. Plain text. */
-export function uploadLine(s: Summary, fileName: string): string {
-  const title = s.works.length === 1 ? s.works[0].title : fileName;
-  const words = `${plural(s.tokens[0], "word")}, ${fmt(s.vocab_size[0])} distinct`;
-  const shakespeare = s.profile === "shakespeare" ? " Read as Shakespeare: acts, scenes and speakers." : "";
-  return [`Exploring “${title}” (${fileName}): ${words}.${shakespeare}`, ...s.warnings].join(" ");
+/** The author all the works share, if it is known. */
+export function commonAuthor(works: Summary["works"]): string | null {
+  const first = works[0]?.author;
+  return first && works.every((w) => w.author === first) ? first : null;
 }
 
-/** The line shown when nothing is searched: corpus totals. */
+/** The status line for an opened file: its title, author, size and anything segmentation noticed. Plain text. */
+export function uploadLine(s: Summary, fileName: string): string {
+  const author = commonAuthor(s.works);
+  const title = `${s.works.length === 1 ? s.works[0].title : fileName}”${author ? ` by ${author}` : ""}`;
+  const words = `${plural(s.tokens[0], "word")}, ${fmt(s.vocab_size[0])} distinct`;
+  const shakespeare = s.profile === "shakespeare" ? " Read as Shakespeare: acts, scenes and speakers." : "";
+  return [`Exploring “${title} (${fileName}): ${words}.${shakespeare}`, ...s.warnings].join(" ");
+}
+
+/** The line shown when nothing is searched: corpus totals, and the author when known. */
 export function corpusLine(summary: Summary | null, stage: boolean): string {
   const mode = stage ? "all text" : "spoken text";
   if (!summary) return `Type a word or prefix, or click a branch.`;
   const m = stage ? 1 : 0;
-  return `${fmt(summary.tokens[m])} words · ${fmt(summary.vocab_size[m])} distinct · ${summary.works.length} works (${mode}). Type a word or prefix, or click a branch.`;
+  return `${fmt(summary.tokens[m])} words · ${fmt(summary.vocab_size[m])} distinct · ${worksPhrase(summary.works)} (${mode}). Type a word or prefix, or click a branch.`;
+}
+
+/** "44 works by William Shakespeare", or one text by its short title: "<i>Frankenstein</i> by Mary Shelley". */
+function worksPhrase(works: Summary["works"]): string {
+  const author = commonAuthor(works);
+  const what = works.length === 1 ? `<i>${esc(works[0].short)}</i>` : `${works.length} works`;
+  return `${what}${author ? ` by ${esc(author)}` : ""}`;
 }

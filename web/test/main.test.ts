@@ -161,7 +161,7 @@ describe("the page", () => {
     $<HTMLFormElement>("#search").requestSubmit();
     await submit("");
     expect(info()).toBe(
-      "813,923 words · 28,107 distinct · 12 works (spoken text). Type a word or prefix, or click a branch.",
+      "813,923 words · 28,107 distinct · 12 works by William Shakespeare (spoken text). Type a word or prefix, or click a branch.",
     );
     expect(document.title).toBe("Shakespeare Trie Explorer");
   });
@@ -215,7 +215,7 @@ describe("the page", () => {
     expect(new TextDecoder().decode(api().loadText.mock.lastCall?.[0])).toBe(tale);
     expect(status().hidden).toBe(false);
     expect(status().textContent).toBe(
-      "Exploring “<img src=x onerror=alert(1)> A Tale” (tale.txt): 813,923 words, 28,107 distinct. " +
+      "Exploring “<img src=x onerror=alert(1)> A Tale” by William Shakespeare (tale.txt): 813,923 words, 28,107 distinct. " +
         "1 word was longer than 100 characters and skipped.",
     );
     expect(status().querySelector("img")).toBeNull();

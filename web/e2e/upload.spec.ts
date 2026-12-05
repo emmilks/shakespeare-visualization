@@ -34,7 +34,7 @@ test("opens Frankenstein, searches it, and goes back to Shakespeare", async ({ p
   await open(page, "pg84.txt", readFileSync(FRANKENSTEIN));
   const status = page.locator("#corpus-status");
   await expect(status).toHaveText(
-    "Exploring “Frankenstein; or, The modern Prometheus” (pg84.txt): 75,012 words, 7,072 distinct.",
+    "Exploring “Frankenstein; or, The modern Prometheus” by Mary Wollstonecraft Shelley (pg84.txt): 75,012 words, 7,072 distinct.",
   );
   await expect(page.locator("h1")).toHaveText("Trie Explorer: Frankenstein");
   await expect(info).toHaveText("monster · 31 occurrences · rank 262 (top 3.7%) · only in Frankenstein");

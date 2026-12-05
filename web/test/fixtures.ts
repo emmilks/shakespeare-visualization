@@ -13,6 +13,7 @@ export function summary(): Summary {
     genre: GENRES[i % GENRES.length],
     year: i === 2 ? null : 1590 + i,
     kind: i === 1 ? "sonnets" : "play",
+    author: "William Shakespeare",
     tokens: [10_000 + i, 11_000 + i],
   }));
   return {
@@ -22,6 +23,10 @@ export function summary(): Summary {
     tokens: [813_923, 900_000],
     vocab_size: [28_107, 29_000],
     works,
+    top_words: [
+      ["the", "and", "i", "to", "of"].map((word, i) => ({ word, count: 27_000 - 1000 * i, per_10k: 331.7 - 12 * i })),
+      [{ word: "the", count: 28_000, per_10k: 311.1 }],
+    ],
     zipf: [
       [
         [1, 30_000],
@@ -41,7 +46,10 @@ export function summary(): Summary {
 
 /** An uploaded text: one book, read with the generic profile. */
 export function bookSummary(): Summary {
-  const book: WorkInfo = { ...summary().works[0], title: "A Tale", short: "A Tale", genre: "unknown", year: null };
+  const book: WorkInfo = {
+    ...summary().works[0],
+    ...{ title: "A Tale", short: "A Tale", genre: "unknown", year: null, author: "Ann Author" },
+  };
   return { ...summary(), profile: "generic", works: [{ ...book, kind: "book" }], tokens: [5000, 5000] };
 }
 

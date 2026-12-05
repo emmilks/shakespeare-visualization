@@ -116,6 +116,7 @@ describe("worksByRate", () => {
       genre: "comedy",
       year: 1600,
       kind: "play",
+      author: null,
       tokens: [1, 1],
     });
     const works = [0, 1, 2, 3].map(work);
@@ -139,6 +140,7 @@ describe("uploadLine", () => {
     genre: "unknown",
     year: null,
     kind: "book",
+    author: null,
     tokens: [75_012, 75_012],
   });
   const opened = (profile: Summary["profile"], works: WorkInfo[], warnings: string[] = []): Summary => ({
@@ -148,6 +150,7 @@ describe("uploadLine", () => {
     tokens: [75_012, 75_012],
     vocab_size: [7_072, 7_072],
     works,
+    top_words: [[], []],
     zipf: [[], []],
   });
 
@@ -157,6 +160,25 @@ describe("uploadLine", () => {
       "Exploring “Frankenstein” (pg84.txt): 75,012 words, 7,072 distinct. " +
         "2 words were longer than 100 characters and skipped.",
     );
+  });
+
+  it("names the author when the text's header gives one, and a single text by its title", () => {
+    const tale = {
+      ...work("Frankenstein; or, The modern Prometheus"),
+      short: "Frankenstein",
+      author: "Mary <b>Shelley</b>",
+    };
+    const s = opened("generic", [tale]);
+    expect(uploadLine(s, "pg84.txt")).toBe(
+      "Exploring “Frankenstein; or, The modern Prometheus” by Mary <b>Shelley</b> (pg84.txt): 75,012 words, 7,072 distinct.",
+    );
+    expect(text(corpusLine(s, false))).toBe(
+      "75,012 words · 7,072 distinct · Frankenstein by Mary <b>Shelley</b> (spoken text). Type a word or prefix, or click a branch.",
+    );
+    // Works by different authors, or one unknown: no author.
+    const mixed = opened("generic", [tale, { ...tale, author: "Homer" }]);
+    expect(text(corpusLine(mixed, false))).toContain("· 2 works (spoken text)");
+    expect(text(corpusLine(opened("generic", [{ ...tale, author: null }]), false))).toContain("· Frankenstein (spoken");
   });
 
   it("says when a file was read as Shakespeare, and names it by its file when it holds several works", () => {
