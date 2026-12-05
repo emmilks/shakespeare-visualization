@@ -42,7 +42,7 @@ Every change to the code (Rust, TypeScript, CSS, HTML, configs) goes through the
      - Markdown, `lint:md`: markdownlint-cli2 on the repo's own `.md` files, with the default rules and line length 120
        (tables and code blocks exempt) (`.markdownlint-cli2.jsonc` at the repo root).
      - GitHub Actions, `lint:actions`: actionlint on `.github/workflows/` (installed with `winget install
-       rhysd.actionlint`; CI installs it with `taiki-e/install-action` and also runs shellcheck on the scripts).
+       rhysd.actionlint`; CI builds a pinned release with `go install` and also runs shellcheck on the scripts).
 2. **Never change test code to get green.** Tests are `crates/*/tests/`, `#[cfg(test)]` modules, `web/test/`, `web/e2e/`
    and `web/playwright.config.ts`. Fix the app code instead. The only exceptions are a change the user asked for that
    intentionally changes behavior (then update the tests and say so), and regenerating real-corpus snapshots after an

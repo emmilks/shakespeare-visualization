@@ -40,10 +40,16 @@ jobs:
       - uses: actions/checkout@v5
 
       # actionlint checks the workflow files (and, with the runner's shellcheck, their scripts);
-      # it runs as part of `npm run lint` below.
+      # it runs as part of `npm run lint` below. install-action no longer provides it, so it is
+      # built from rhysd's repository at a pinned release with the runner's Go.
+      - name: Install actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
       - uses: taiki-e/install-action@v2
         with:
-          tool: actionlint,wasm-pack
+          tool: wasm-pack
 
       # Installs the version, components and targets pinned in rust-toolchain.toml.
       - name: Rust toolchain
