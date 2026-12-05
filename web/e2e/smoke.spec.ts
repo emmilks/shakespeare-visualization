@@ -85,3 +85,24 @@ test("keyboard: / focuses search, Enter on a trie node searches it", async ({ pa
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/w=lovely/);
 });
+
+test("the trie's legend stays above the dashboard in short and narrow windows", async ({ page }) => {
+  await page.goto("/?w=");
+  await expect(page.locator("#p-top")).toBeVisible();
+  const box = async (selector: string) => {
+    const b = await page.locator(selector).boundingBox();
+    if (!b) throw new Error(`${selector} is not shown`);
+    return b;
+  };
+  for (const size of [
+    { width: 1015, height: 504 },
+    { width: 800, height: 450 },
+    { width: 768, height: 1024 },
+  ]) {
+    await page.setViewportSize(size);
+    const [legend, viz, dash] = [await box(".legend"), await box(".viz"), await box("#dash")];
+    // The legend ends inside the trie area, and the dashboard starts below it.
+    expect(legend.y + legend.height, `${size.width}×${size.height}`).toBeLessThanOrEqual(viz.y + viz.height + 0.5);
+    expect(dash.y, `${size.width}×${size.height}`).toBeGreaterThanOrEqual(legend.y + legend.height - 0.5);
+  }
+});

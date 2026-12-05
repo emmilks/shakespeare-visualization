@@ -230,11 +230,12 @@ main {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* Narrow screens: at least 72% of the window, and taller when the summary line, the chart's 300px and the legend need
+   it (a fixed height let the legend spill under the dashboard on short windows). */
 .viz {
   display: flex;
   flex-direction: column;
-  min-height: 0;
-  height: 72vh;
+  min-height: 72vh;
 }
 
 .dash {
@@ -253,7 +254,7 @@ main {
     grid-template-columns: minmax(0, 1.15fr) minmax(460px, 1fr);
   }
   .viz {
-    height: auto;
+    min-height: 0;
   }
   .dash {
     overflow-y: auto;
