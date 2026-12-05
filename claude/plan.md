@@ -20,7 +20,7 @@ deploy job (and maybe a bundle-size check) when going public, and optional speak
 ### Change process
 
 The change process (linters, tests, CRAP < 6, build, commit rules) and the agent rules live in `CLAUDE.md` at the
-repo root. Current test counts: 178 Rust (incl. 31 for `ingest`), 9 WASM, 103 Vitest, 8 Playwright; update them
+repo root. Current test counts: 180 Rust (incl. 31 for `ingest`), 9 WASM, 104 Vitest, 10 Playwright; update them
 here when tests are added.
 
 ### CI (GitHub Actions)
@@ -145,7 +145,10 @@ Things to know:
   Frankenstein's man, life, father, first, eyes). Before a search the line above the trie names the author ("44 works
   by William Shakespeare", "Frankenstein by Mary Wollstonecraft Shelley"), as does an opened file's status line, and
   the dashboard shows "Most frequent words" with their occurrences and rate per 10,000 words (click one to search
-  it). 178 Rust (incl. 31 for `ingest`), 9 WASM, 103 Vitest, 8 Playwright tests.
+  it). Then the translator too (a book's `Translator:` line, `corpus.bin` format version 6): "The Iliad by Homer,
+  translated by Samuel Butler". Fixed: below 1100px the trie area had a fixed 72vh height, so in short windows the
+  legend spilled under the dashboard; 72vh is now a minimum (Playwright checks three window sizes). 180 Rust (incl.
+  31 for `ingest`), 9 WASM, 104 Vitest, 10 Playwright tests.
 - Next: see "Later" (deploy job when going public).
 
 ## Generalizing to any text
